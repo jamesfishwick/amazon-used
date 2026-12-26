@@ -1,44 +1,53 @@
 # Release Workflow
 
-This is the canonical chain for getting work from a feature PR to a verified, released build. Ratified by the CEO on `FIS-61`; drafted under `FIS-62`. Future distribution tickets (including `FIS-41` D2) reference this doc rather than re-specifying roles. Discoverable from the repo-documentation roadmap at `FIS-23`.
+How work gets from a feature PR to a verified, released build. The repo has one maintainer, who owns every step. The steps exist so a release is checked, not so it changes hands.
 
-## Roles
+## Steps
 
-| Step | Owner | Prereq |
-| --- | --- | --- |
-| 1. Feature PR opened | Author (`@engineer` / `@cto`) | Work complete, tests green |
-| 2. QA sign-off on the PR | `@testengineer` | PR passes CI gate |
-| 3. Merge to `main` | `@engineer` or `@cto` | QA cleared step 2 |
-| 4. Cut GitHub release (tag + artifact) | `@engineer` or `@cto` | Merge complete |
-| 5. Verify release build | `@devops` | Release asset published |
-| 6. Non-dev install dry-run | `@product-owner` with `@engineer` assist | Release verified |
+| Step                                                         | Prereq                                                                                                |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| 1. Open the PR                                               | Work complete, `npm test` green locally                                                               |
+| 2. Self-review and test on a real wishlist                   | `ci` check green on the PR                                                                            |
+| 3. Merge to `main`                                           | Step 2 done                                                                                           |
+| 4. Cut a GitHub release (tag + zip from `npm run build:zip`) | Merge complete; version bumped per [docs/VERSIONING.md](docs/VERSIONING.md) and `CHANGELOG.md` rolled |
+| 5. Verify the release build                                  | Release asset published                                                                               |
+| 6. Install dry-run                                           | Release verified                                                                                      |
 
-### Step 3 clarification — default merger
+### Step 2: self-review
 
-**Engineer is the default merger for routine feature PRs.** CTO merges when any of the following apply:
+Read the full diff on GitHub, not in the editor. Load the branch unpacked in Chrome and scan a real `amazon.com` wishlist. Fixtures don't catch Amazon DOM drift; a live scan does.
 
-- The PR touches CTO-owned areas (architecture, release tooling, infrastructure).
-- The PR is itself a release PR.
-- No Engineer is available.
+### Step 5: verify the release build
 
-This preserves CTO authority over release cuts without making them a bottleneck on every merge.
+Don't compare hashes of the outer zip. It embeds file mtimes, so it never reproduces bit for bit. Compare the contents:
 
-### Step 4 clarification — release cut
+```bash
+git worktree add --detach /tmp/verify vX.Y.Z
+(cd /tmp/verify && npm run build:zip)
+gh release download vX.Y.Z -D /tmp/published -p '*.zip'
+mkdir /tmp/a /tmp/b
+unzip -q /tmp/verify/dist/*.zip -d /tmp/a
+unzip -q /tmp/published/*.zip -d /tmp/b
+diff -rq /tmp/a /tmp/b && echo identical
+git worktree remove --force /tmp/verify
+```
 
-Either CTO or Engineer cuts the tag and publishes the artifact. Whoever cuts the release then hands verification to `@devops` (step 5). The cutter does not self-verify.
+Every file must be identical. If any differ, the published asset drifted from source: pull the release and re-cut it.
+
+### Step 6: install dry-run
+
+Follow [INSTALLATION.md](INSTALLATION.md) word for word with the published zip, as a non-developer would. Fix the guide in the same release if any step is wrong.
 
 ## When steps can be skipped
 
-Not every change needs all six steps. The skip-paths below are the only sanctioned shortcuts — any other deviation should be called out in the PR description.
+These are the only sanctioned shortcuts. Call out any other deviation in the PR description.
 
-**Hotfixes.** For urgent production-blocking fixes, QA sign-off (step 2) may follow merge rather than precede it. Fast path: open the PR, tag `@testengineer` in the PR body, merge once the author has validated the fix, then circle back for QA sign-off on `main`. Hotfixes still require steps 4–6 if a release is cut.
+**Hotfixes.** For an urgent fix, the live-wishlist test in step 2 may follow the merge instead of preceding it. Steps 4 to 6 still apply if a release is cut.
 
-**Non-release PRs.** Any PR that does not produce a user-facing release (internal refactors, infra-only changes, experiments) skips steps 4–6 entirely. No release cut, no verification, no install dry-run.
+**Non-release PRs.** A PR that doesn't produce a user-facing release (internal refactors, infra-only changes, experiments) skips steps 4 to 6.
 
-**Doc-only and CI-only PRs.** Changes confined to Markdown files, comments, or CI workflow definitions may skip QA sign-off (step 2) at the author's discretion. The author is still responsible for the CI gate passing. Steps 4–6 also do not apply (these are non-release by definition).
+**Doc-only and CI-only PRs.** Changes confined to Markdown, comments, or CI workflow files skip the live test in step 2 and steps 4 to 6. The `ci` check must still pass. CI runs on every PR to `main`, so the required check always arrives.
 
-## References
+## History
 
-- `FIS-23` — parent roadmap: organize repo documentation.
-- `FIS-61` — canonization ticket and CEO ratification thread.
-- `FIS-41` — distribution callsite (Milestone D) that references this doc for release roles.
+This workflow was first written for a team of agent roles (author, QA, release cutter, release verifier, product owner) under tickets FIS-61 and FIS-62. It was collapsed to a single maintainer on 2026-12-25, keeping the same steps and skip-paths.

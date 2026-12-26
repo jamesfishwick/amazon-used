@@ -8,8 +8,15 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Added
+
+- `ROADMAP.md`: the canonical roadmap, decision log, and open work, replacing the `FIS-23` plan from the retired ticket tracker.
+- `docs/chrome-web-store/`: approved store listing copy and privacy disclosures for the Chrome Web Store submission.
+
 ### Changed
 
+- `RELEASE-WORKFLOW.md` describes a single maintainer instead of agent roles, with the same steps and skip-paths.
+- README, INSTALLATION, DEVELOPMENT, claudedocs, VERSIONING, and the PR template point at `ROADMAP.md` and GitHub releases instead of the retired tracker, and no longer describe the popup as broken or `npm test` as planned.
 - Bump the `playwright` test dependency from 1.53.1 to 1.66.1. That clears the npm advisory on versions before 1.55.1, and Chromium installs again on the `ubuntu-latest` CI runner (Ubuntu 26.04, supported since 1.61). This is a test-only dependency, so the extension zip does not change.
 
 ## [1.4.1] - 2026-04-19
