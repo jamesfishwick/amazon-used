@@ -1,0 +1,3 @@
+# Pages publishes everything under docs/. Keep internal store-submission notes off the public site.
+exclude:
+  - chrome-web-store

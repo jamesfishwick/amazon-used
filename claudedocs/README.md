@@ -2,7 +2,7 @@
 
 Deep technical notes on how Cheapest Read actually pulls offer data from Amazon. This folder is **reference-only**: selectors, DOM quirks, API observations, and a benchmark run. It is not the product roadmap.
 
-> The canonical roadmap, milestones, and scope decisions live in the `FIS-23` plan. If anything in this folder contradicts that plan, the plan wins.
+> The roadmap, milestones, and scope decisions live in [ROADMAP.md](../ROADMAP.md). If anything in this folder contradicts it, the roadmap wins.
 
 ## What's in here
 
@@ -50,10 +50,10 @@ tuples, which in practice merges the AOD pinned offer with its duplicate row.
 
 ## Historical scripts
 
-The ad-hoc Node scripts that produced this benchmark (`parse-api-simple.js`, `fetch-api-offers.js`, `check-api-calls.js`, and the various `debug-*` / `test-*` helpers) are retained out-of-tree under the local `archive/` folder (gitignored) for reference only. The shipping extension no longer depends on them. Loose debug output (`*.json`, `*.txt`, `*.html` dumps) was removed as part of [FIS-36](/FIS/issues/FIS-36).
+The ad-hoc Node scripts that produced this benchmark (`parse-api-simple.js`, `fetch-api-offers.js`, `check-api-calls.js`, and the various `debug-*` / `test-*` helpers) are retained out-of-tree under the local `archive/` folder (gitignored) for reference only. The shipping extension no longer depends on them. Loose debug output (`*.json`, `*.txt`, `*.html` dumps) was removed as part of FIS-36.
 
 ---
 
 **Last Updated:** 2026-04-18
 **Scope:** books only, amazon.com only
-**Roadmap:** deferred to the `FIS-23` plan
+**Roadmap:** see [ROADMAP.md](../ROADMAP.md)
