@@ -8,6 +8,10 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Changed
+
+- Bump the `playwright` test dependency from 1.53.1 to 1.66.1. That clears the npm advisory on versions before 1.55.1, and Chromium installs again on the `ubuntu-latest` CI runner (Ubuntu 26.04, supported since 1.61). This is a test-only dependency, so the extension zip does not change.
+
 ## [1.4.1] - 2026-04-19
 
 ### Added
