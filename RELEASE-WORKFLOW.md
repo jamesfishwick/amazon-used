@@ -22,14 +22,15 @@ Read the full diff on GitHub, not in the editor. Load the branch unpacked in Chr
 Don't compare hashes of the outer zip. It embeds file mtimes, so it never reproduces bit for bit. Compare the contents:
 
 ```bash
-git worktree add --detach /tmp/verify vX.Y.Z
-(cd /tmp/verify && npm run build:zip)
-gh release download vX.Y.Z -D /tmp/published -p '*.zip'
-mkdir /tmp/a /tmp/b
-unzip -q /tmp/verify/dist/*.zip -d /tmp/a
-unzip -q /tmp/published/*.zip -d /tmp/b
-diff -rq /tmp/a /tmp/b && echo identical
-git worktree remove --force /tmp/verify
+V=$(mktemp -d)
+git worktree add --detach "$V/src" vX.Y.Z
+(cd "$V/src" && npm run build:zip)
+gh release download vX.Y.Z -D "$V/published" -p '*.zip'
+unzip -q "$V"/src/dist/*.zip -d "$V/built"
+unzip -q "$V"/published/*.zip -d "$V/released"
+diff -rq "$V/built" "$V/released" && echo identical
+git worktree remove --force "$V/src"
+rm -rf "$V"
 ```
 
 Every file must be identical. If any differ, the published asset drifted from source: pull the release and re-cut it.
