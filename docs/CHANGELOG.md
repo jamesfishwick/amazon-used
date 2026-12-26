@@ -11,6 +11,7 @@ Entries are only added from the git record — nothing is back-filled from memor
 ### Changed
 
 - Repository layout reorganized (FIS-11): extension source moved under `src/`, project docs (except `README.md` and `CLAUDE.md`) consolidated under `docs/`. No change to the shipped zip contents — `manifest.json`, `background.js`, `content.js`, `offers-content.js`, `popup.html`, `popup.js`, and `icons/` remain at the zip root. Contributors loading unpacked from a clone now select `src/` as the extension root instead of the repository root.
+- Bump the `playwright` test dependency from 1.53.1 to 1.66.1. That clears the npm advisory on versions before 1.55.1, and Chromium installs again on the `ubuntu-latest` CI runner (Ubuntu 26.04, supported since 1.61). This is a test-only dependency, so the extension zip does not change.
 
 ## [1.4.1] - 2026-04-19
 
