@@ -42,14 +42,14 @@ Seller and condition extraction reach 100% on a 5-ASIN live sample (new, used, p
 
 Open follow-up:
 
-- **Benchmark ASIN fixture.** Commit the sample as `tests/fixtures/benchmark-asins.json`: at least 5 `amazon.com` ASINs, each tagged `new_only`, `used`, `hardcover`, `paperback` or `mass_market` (every tag at least once), with the product URL and the date each page was checked live. It must parse with `jq`. Right now the sample exists only as the table in `claudedocs/`. (FIS-54)
+- **Benchmark ASIN fixture.** Commit the sample as `tests/fixtures/benchmark-asins.json`: at least 5 `amazon.com` ASINs, each tagged `new_only`, `used`, `hardcover`, `paperback` or `mass_market` (every tag at least once), with the product URL and the date each page was checked live. It must parse with `jq`. Right now the sample exists only as the table in `claudedocs/`. ([#26](https://github.com/jamesfishwick/amazon-used/issues/26))
 
 ### C: Harden for daily use (in progress)
 
 - **`npm test` harness.** Done. It runs the headless Playwright happy path and the label render spec. (FIS-39)
-- **Retry with backoff on offer-fetch failures.** In review as [PR #23](https://github.com/jamesfishwick/amazon-used/pull/23), which is stacked on [PR #22](https://github.com/jamesfishwick/amazon-used/pull/22). Policy: 3 attempts, 500 ms base, 2x multiplier, 4000 ms cap. When retries run out, the book shows "Offer fetch failed" with a Retry button instead of quietly dropping out of the list. See the decision log for why it retries on tab-layer signals and not HTTP status codes. (FIS-108)
-- **Per-ASIN response caching.** Not started. Cache offer results per ASIN with a TTL so repeat scans hit Amazon less and are less likely to trip rate limits. No design yet; the TTL needs picking.
-- **Playwright security advisory.** `npm audit` reports one high-severity advisory: the Playwright browser installer doesn't verify SSL certificates. It's a dev dependency and never ships in the extension. Bump `playwright` to a patched version and confirm `npm audit` and `npm test` stay clean. (FIS-94)
+- **Retry with backoff on offer-fetch failures.** In review as [PR #23](https://github.com/jamesfishwick/amazon-used/pull/23), which is stacked on [PR #22](https://github.com/jamesfishwick/amazon-used/pull/22). Policy: 3 attempts, 500 ms base, 2x multiplier, 4000 ms cap. When retries run out, the book shows "Offer fetch failed" with a Retry button instead of quietly dropping out of the list. See the decision log for why it retries on tab-layer signals and not HTTP status codes. ([#28](https://github.com/jamesfishwick/amazon-used/issues/28))
+- **Per-ASIN response caching.** Not started. Cache offer results per ASIN with a TTL so repeat scans hit Amazon less and are less likely to trip rate limits. No design yet; the TTL needs picking. ([#25](https://github.com/jamesfishwick/amazon-used/issues/25))
+- **Playwright security advisory.** `npm audit` reports one high-severity advisory: the Playwright browser installer doesn't verify SSL certificates. It's a dev dependency and never ships in the extension. Bump `playwright` to a patched version and confirm `npm audit` and `npm test` stay clean. ([#27](https://github.com/jamesfishwick/amazon-used/issues/27))
 
 ### D1: Dev-mode release (done)
 
@@ -65,7 +65,7 @@ Done:
 - Privacy policy live at <https://jamesfishwick.github.io/amazon-used/privacy.html>, served by GitHub Pages from `docs/` on `main`.
 - Listing copy and privacy disclosures drafted and approved: [docs/chrome-web-store/](docs/chrome-web-store/).
 
-Left to do, in order:
+Left to do, in order ([#24](https://github.com/jamesfishwick/amazon-used/issues/24)):
 
 1. Register a Chrome Web Store developer account at <https://chrome.google.com/webstore/devconsole> and pay the one-time $5 fee. (FIS-91)
 2. Capture 3 to 5 screenshots at 1280x800 on a real `amazon.com` wishlist: the popup after a scan, one book's new-vs-used offer breakdown, and the wishlist with the toolbar icon visible. Hide your address and profile photo. Put them in `docs/chrome-web-store/screenshots/`. (FIS-92)
@@ -84,7 +84,7 @@ A designed icon replaces the placeholder in a later release.
 
 ## Later, not scheduled
 
-- **Other retailers.** If non-Amazon pricing is ever wanted, build a small backend that only looks up AbeBooks, ThriftBooks and Better World Books by ISBN, with rate limits and a TTL cache, and have the extension merge those offers into its Amazon list. Don't revive the full server engine. (FIS-104)
+- **Other retailers.** If non-Amazon pricing is ever wanted, build a small backend that only looks up AbeBooks, ThriftBooks and Better World Books by ISBN, with rate limits and a TTL cache, and have the extension merge those offers into its Amazon list. Don't revive the full server engine. ([#29](https://github.com/jamesfishwick/amazon-used/issues/29))
 
 ## Decision log
 
