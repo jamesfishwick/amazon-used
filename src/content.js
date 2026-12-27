@@ -72,7 +72,13 @@ function isExtensionContextValid() {
 // Ask the background script to fetch offers for an ASIN. Returns a structured
 // result so the caller can render a retry affordance on exhaustion instead of
 // silently dropping the item from the list.
-async function fetchAllPrices(asin, _title, productType = "unknown", currentFormat = null) {
+async function fetchAllPrices(
+  asin,
+  _title,
+  productType = "unknown",
+  currentFormat = null,
+  { fresh = false } = {},
+) {
   try {
     if (!isExtensionContextValid()) {
       console.warn(`Extension context invalidated for ${asin} - skipping price check`);
@@ -84,6 +90,7 @@ async function fetchAllPrices(asin, _title, productType = "unknown", currentForm
       asin: asin,
       productType: productType,
       currentFormat: currentFormat,
+      fresh,
     });
 
     if (response?.success) {
@@ -393,7 +400,8 @@ function analyzeWishlistItem(item) {
 }
 
 // Function to process a single wishlist item
-async function processWishlistItem(item) {
+// `fresh` skips the background's offer cache (Rescan).
+async function processWishlistItem(item, { fresh = false } = {}) {
   // Check if extension context is still valid before processing
   if (!isExtensionContextValid()) {
     if (DEBUG_MODE) {
@@ -435,7 +443,7 @@ async function processWishlistItem(item) {
   // Show loading state
   displayPriceInfo(item, [], true, asin, productType, currentFormat);
 
-  const result = await fetchAllPrices(asin, title, productType, currentFormat);
+  const result = await fetchAllPrices(asin, title, productType, currentFormat, { fresh });
 
   if (!isExtensionContextValid()) {
     // The loading box has already replaced any Retry button, so leaving it
@@ -455,9 +463,10 @@ async function processWishlistItem(item) {
   }
 }
 
-// Function to process all visible wishlist items
-async function processVisibleItems() {
-  if (isProcessing) return;
+// Function to process all visible wishlist items. Returns false when a scan
+// was already running, so a caller can tell nothing new was started.
+async function processVisibleItems({ fresh = false } = {}) {
+  if (isProcessing) return false;
 
   isProcessing = true;
   const items = findWishlistItems();
@@ -467,7 +476,7 @@ async function processVisibleItems() {
       console.log("No wishlist items found");
     }
     isProcessing = false;
-    return;
+    return true;
   }
 
   if (DEBUG_MODE) {
@@ -479,7 +488,7 @@ async function processVisibleItems() {
     const batch = items.slice(i, i + BATCH_SIZE);
 
     // Process batch in parallel
-    await Promise.all(batch.map((item) => processWishlistItem(item)));
+    await Promise.all(batch.map((item) => processWishlistItem(item, { fresh })));
 
     // Delay between batches
     if (i + BATCH_SIZE < items.length) {
@@ -492,6 +501,7 @@ async function processVisibleItems() {
   if (DEBUG_MODE) {
     console.log("Finished processing visible items");
   }
+  return true;
 }
 
 // Function to observe DOM changes for lazy loading
@@ -576,7 +586,16 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       return;
     }
 
-    processVisibleItems()
+    if (isProcessing) {
+      sendResponse({
+        success: false,
+        error: "A scan is already running. Try again when it finishes.",
+      });
+      return;
+    }
+    // Rescan refetches every row, so forget which ones this page already did.
+    processedASINs.clear();
+    processVisibleItems({ fresh: true })
       .then(() => {
         sendResponse({ success: true, itemsProcessed: processedASINs.size });
       })

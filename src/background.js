@@ -17,6 +17,11 @@ const NON_RETRYABLE_EXTRACT_REASONS = new Set([
   "offers-unparsed",
   "offers-all-digital",
 ]);
+// Used-book offers move during the day, so a result older than this is
+// refetched. Every fetch avoided is one less hidden tab Amazon can answer
+// with a CAPTCHA.
+const OFFER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const OFFER_CACHE_PREFIX = "offers:";
 
 function _extractPrice(priceText) {
   if (!priceText) return null;
@@ -118,9 +123,74 @@ function fetchOffersOnce(asin, productType, currentFormat) {
   });
 }
 
+function offerCacheKey(asin) {
+  return `${OFFER_CACHE_PREFIX}${asin}`;
+}
+
+function isFreshEntry(entry, now) {
+  if (!entry || !Array.isArray(entry.offers) || typeof entry.fetchedAt !== "number") return false;
+  const age = now - entry.fetchedAt;
+  // A negative age means the clock moved back, so the entry can't be dated.
+  return age >= 0 && age < OFFER_CACHE_TTL_MS;
+}
+
+// A storage error is a cache miss, never a failed fetch.
+async function readCachedOffers(key) {
+  try {
+    const { [key]: entry } = await chrome.storage.local.get(key);
+    if (entry === undefined) return null;
+    if (isFreshEntry(entry, Date.now())) return entry.offers;
+    await chrome.storage.local.remove(key);
+  } catch (error) {
+    console.warn(`BACKGROUND: offer cache read failed for ${key}: ${error.message}`);
+  }
+  return null;
+}
+
+async function writeCachedOffers(key, offers) {
+  try {
+    await chrome.storage.local.set({ [key]: { offers, fetchedAt: Date.now() } });
+  } catch (error) {
+    console.warn(`BACKGROUND: offer cache write failed for ${key}: ${error.message}`);
+  }
+}
+
+// Reads drop an expired entry only for the book being fetched, so books that
+// left the wishlist are swept here, each time the service worker starts.
+async function pruneOfferCache() {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const now = Date.now();
+    const stale = Object.keys(all).filter(
+      (key) => key.startsWith(OFFER_CACHE_PREFIX) && !isFreshEntry(all[key], now),
+    );
+    if (stale.length > 0) await chrome.storage.local.remove(stale);
+  } catch (error) {
+    console.warn(`BACKGROUND: offer cache prune failed: ${error.message}`);
+  }
+}
+
+pruneOfferCache();
+
 // Retry-wrapped offer fetch. Returns a structured result so callers can
 // render a failure affordance instead of silently dropping the ASIN.
-async function fetchAllPrices(asin, productType = "unknown", currentFormat = null) {
+// A successful result is cached for OFFER_CACHE_TTL_MS. `fresh` skips the
+// read so Rescan always reaches Amazon, and still writes the new result.
+async function fetchAllPrices(
+  asin,
+  productType = "unknown",
+  currentFormat = null,
+  { fresh = false } = {},
+) {
+  const cacheKey = offerCacheKey(asin);
+  if (!fresh) {
+    const cached = await readCachedOffers(cacheKey);
+    if (cached) {
+      if (DEBUG_MODE) console.log(`CACHED OFFERS for ${asin}: ${cached.length} offers`);
+      return { ok: true, value: cached, attempts: 0, cached: true };
+    }
+  }
+
   if (DEBUG_MODE) {
     console.log(
       `\nANALYZING: "${asin}" (${productType}${currentFormat ? ` - ${currentFormat}` : ""})`,
@@ -131,6 +201,7 @@ async function fetchAllPrices(asin, productType = "unknown", currentFormat = nul
     () => fetchOffersOnce(asin, productType, currentFormat),
     { asin, debug: DEBUG_MODE },
   );
+  if (result.ok) await writeCachedOffers(cacheKey, result.value);
 
   if (DEBUG_MODE) {
     if (result.ok) {
@@ -147,11 +218,18 @@ async function fetchAllPrices(asin, productType = "unknown", currentFormat = nul
 
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === "fetchPrices") {
-    fetchAllPrices(request.asin, request.productType, request.currentFormat)
+    fetchAllPrices(request.asin, request.productType, request.currentFormat, {
+      fresh: request.fresh === true,
+    })
       .then((result) => {
         try {
           if (result.ok) {
-            sendResponse({ success: true, prices: result.value, attempts: result.attempts });
+            sendResponse({
+              success: true,
+              prices: result.value,
+              attempts: result.attempts,
+              cached: result.cached === true,
+            });
           } else {
             sendResponse({ success: false, reason: result.reason, attempts: result.attempts });
           }
