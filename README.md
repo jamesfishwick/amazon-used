@@ -19,7 +19,7 @@ Chrome extension that scans your Amazon wishlist and surfaces the **lowest total
 
 ## Known issues
 
-- When Amazon rate-limits with a CAPTCHA page, the books it hits show "Offer fetch failed" right away instead of retrying, because a CAPTCHA doesn't clear in seconds. Wait a minute, then press Retry on each one.
+- When Amazon rate-limits with a CAPTCHA page, the books it hits show "Offer fetch failed" right away instead of retrying, because a CAPTCHA doesn't clear in seconds. Open amazon.com in a tab and solve it, then press Retry on each one.
 
 ## Install
 

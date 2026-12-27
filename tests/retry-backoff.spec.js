@@ -713,6 +713,25 @@ async function runContentTier(reporter) {
       failed.hasBox && failed.hasRetry,
       JSON.stringify(failed),
     );
+    const captcha = await page.evaluate(async () => {
+      window.__nextResponses.push({
+        success: false,
+        reason: "extract-failed: robot-check",
+        attempts: 1,
+      });
+      const item = findWishlistItems()[1];
+      await processWishlistItem(item);
+      const hint = item.querySelector(".amz-price-checker-failure-hint")?.textContent || "";
+      // Leave the item unprocessed for the cases below.
+      item.querySelector(".amz-price-checker-display")?.remove();
+      processedASINs.delete(extractASIN(item));
+      return hint;
+    });
+    reporter.expect(
+      "a CAPTCHA failure tells the user to solve it before pressing Retry",
+      captcha.includes("CAPTCHA") && captcha.includes("then press Retry"),
+      JSON.stringify(captcha),
+    );
     reporter.expect(
       "failure reason is shown as text, not parsed as markup",
       failed.reasonText.includes(hostile) && !failed.injected,
@@ -720,6 +739,7 @@ async function runContentTier(reporter) {
     );
 
     const retried = await page.evaluate(async () => {
+      const callsBefore = window.__fetchCalls;
       window.__nextResponses.push({
         success: true,
         prices: [{ type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 }],
@@ -737,12 +757,12 @@ async function runContentTier(reporter) {
       return {
         failureGone: !item.querySelector(".amz-price-checker-failure"),
         text: display?.textContent || "",
-        calls: window.__fetchCalls,
+        newCalls: window.__fetchCalls - callsBefore,
       };
     });
     reporter.expect(
       "Retry re-fetches and replaces the failure box with the price",
-      retried.failureGone && retried.text.includes("$4.50") && retried.calls === 2,
+      retried.failureGone && retried.text.includes("$4.50") && retried.newCalls === 1,
       JSON.stringify(retried),
     );
 

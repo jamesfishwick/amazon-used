@@ -250,6 +250,19 @@ function displayPriceInfo(
   }
 }
 
+// What the user can do about a failure. The raw reason stays visible below
+// it, because that is what a bug report needs.
+function failureHint(reason) {
+  if (reason.includes("robot-check")) {
+    return "Amazon is showing a CAPTCHA. Open amazon.com in a tab, solve it, then press Retry.";
+  }
+  if (reason.includes("offers-unparsed")) {
+    return "Amazon's offer page has changed, and its prices could not be read.";
+  }
+  if (reason.includes("timeout")) return "Amazon's offer page took too long to load.";
+  return "The offers page could not be read.";
+}
+
 // Render the "offer fetch failed — retry" affordance for an ASIN whose retries
 // all exhausted. Clicking Retry removes the ASIN from the processed set and
 // re-runs the item through the normal pipeline.
@@ -275,6 +288,7 @@ function displayPriceFailure(item, reason, asin, _productType, _currentFormat) {
     <div style="font-weight: bold; color: #B71C1C; margin-bottom: 4px;">
       Offer fetch failed — retry
     </div>
+    <div class="amz-price-checker-failure-hint" style="font-size: 13px; margin-bottom: 4px;"></div>
     <div class="amz-price-checker-failure-reason" style="font-size: 12px; color: #5F6368; margin-bottom: 6px;"></div>
     <button type="button" class="amz-price-checker-retry" style="
       padding: 4px 10px;
@@ -287,6 +301,7 @@ function displayPriceFailure(item, reason, asin, _productType, _currentFormat) {
     ">Retry</button>
   `;
 
+  display.querySelector(".amz-price-checker-failure-hint").textContent = failureHint(reasonLabel);
   display.querySelector(".amz-price-checker-failure-reason").textContent =
     `ASIN ${asin} — reason: ${reasonLabel}`;
 
