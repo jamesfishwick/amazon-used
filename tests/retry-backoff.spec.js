@@ -943,6 +943,28 @@ async function runOfferCacheCases(reporter) {
   }
 
   {
+    // 1.5.0 wrote v1 entries with an unknown-shipping offer sorted first, so
+    // serving one would headline an item price as the lowest total.
+    const unknownFirst = { ...offer, price: 2, shippingCost: null, totalPrice: 2 };
+    const v1Key = "offers:v1:B0CACHE012";
+    const store = { [v1Key]: { offers: [unknownFirst, offer], fetchedAt: Date.now() } };
+    const bg = loadBackground({ ...found, store });
+    const res = await bg.fetchPrices("B0CACHE012");
+    for (let i = 0; i < 20 && v1Key in store; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    reporter.expect(
+      "a v1 entry sorted the 1.5.0 way is refetched, not served, and pruned at startup",
+      prefix !== "offers:v1:" &&
+        res?.cached === false &&
+        res.prices[0]?.shippingCost === 3.99 &&
+        bg.created.length === 1 &&
+        !(v1Key in store),
+      `prefix=${prefix} res=${JSON.stringify(res)} keys=${JSON.stringify(Object.keys(store))}`,
+    );
+  }
+
+  {
     const store = {};
     const bg = loadBackground({ reply: async () => ({ success: true, offers: [] }), store });
     await bg.fetchPrices("B0CACHE005");
@@ -1594,6 +1616,98 @@ async function runContentTier(reporter) {
         lazy.lateShown &&
         lazy.stuck === false,
       JSON.stringify(lazy),
+    );
+
+    const spacing = await page.evaluate(async () => {
+      const template = findWishlistItems()[0];
+      const addRow = (asin) => {
+        const row = template.cloneNode(true);
+        row.querySelector(".amz-price-checker-display")?.remove();
+        row.setAttribute("data-itemid", `ROW-${asin}`);
+        row.setAttribute(
+          "data-reposition-action-params",
+          JSON.stringify({ itemExternalId: `ASIN:${asin}|ATVPDKIKX0DER` }),
+        );
+        template.parentNode.append(row);
+        return row;
+      };
+      while (findWishlistItems().length < 2 * BATCH_SIZE) {
+        addRow(`B0DELAY${String(findWishlistItems().length).padStart(3, "0")}`);
+      }
+      const markAllDone = () => {
+        for (const item of findWishlistItems()) processedASINs.add(extractASIN(item));
+      };
+      let log = [];
+      const originalTimeout = window.setTimeout;
+      window.setTimeout = (fn, ms, ...rest) => {
+        if (ms === DELAY_BETWEEN_ITEMS) {
+          log.push("wait");
+          return originalTimeout(fn, 0, ...rest);
+        }
+        return originalTimeout(fn, ms, ...rest);
+      };
+      const originalSend = window.chrome.runtime.sendMessage;
+      let onSend = null;
+      window.chrome.runtime.sendMessage = async (msg) => {
+        log.push(`send:${msg.asin}`);
+        if (onSend) await onSend(msg);
+        return { success: false, error: "Offer extraction failed", reason: "robot-check" };
+      };
+      const items = findWishlistItems();
+      const last = items[items.length - 1];
+
+      markAllDone();
+      await processVisibleItems();
+      const allSkipped = log;
+
+      log = [];
+      markAllDone();
+      processedASINs.delete(extractASIN(items[0]));
+      await processVisibleItems();
+      const firstBatchFailed = log;
+
+      // A row lands while the last batch's fetch is in flight, so the scan
+      // takes a second pass whose fetch must still wait its turn.
+      log = [];
+      markAllDone();
+      processedASINs.delete(extractASIN(last));
+      const lateAsin = "B0DELAYLAT";
+      onSend = async () => {
+        onSend = null;
+        addRow(lateAsin);
+        await processVisibleItems();
+      };
+      await processVisibleItems();
+      const acrossPasses = log;
+
+      window.setTimeout = originalTimeout;
+      window.chrome.runtime.sendMessage = originalSend;
+      return {
+        rows: items.length,
+        allSkipped,
+        firstBatchFailed,
+        acrossPasses,
+        firstAsin: extractASIN(items[0]),
+        lastAsin: extractASIN(last),
+        lateAsin,
+      };
+    });
+    reporter.expect(
+      "batches whose rows were all skipped never wait",
+      spacing.rows >= 6 && spacing.allSkipped.length === 0,
+      JSON.stringify(spacing),
+    );
+    reporter.expect(
+      "a batch whose fetch failed still earns the pause before the next batch",
+      JSON.stringify(spacing.firstBatchFailed) ===
+        JSON.stringify([`send:${spacing.firstAsin}`, "wait"]),
+      JSON.stringify(spacing),
+    );
+    reporter.expect(
+      "a second pass waits after the last batch of the pass before it",
+      JSON.stringify(spacing.acrossPasses) ===
+        JSON.stringify([`send:${spacing.lastAsin}`, "wait", `send:${spacing.lateAsin}`]),
+      JSON.stringify(spacing),
     );
   } finally {
     await browser.close();

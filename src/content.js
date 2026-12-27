@@ -601,6 +601,10 @@ async function processVisibleItems({ fresh = false } = {}) {
   // One throw must not leave isProcessing set, or every later Rescan would
   // report a scan that is not running.
   try {
+    // The pause spaces out requests to Amazon. It is owed after any batch
+    // that sent requests and paid before the next batch, which may belong to
+    // a later pass, so a batch of rows that were all skipped never waits.
+    let owesDelay = false;
     // A later pass skips rows already in processedASINs, so it only fetches
     // the ones that arrived during the pass before it.
     do {
@@ -619,6 +623,9 @@ async function processVisibleItems({ fresh = false } = {}) {
       }
 
       for (let i = 0; i < items.length; i += BATCH_SIZE) {
+        if (owesDelay) {
+          await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ITEMS));
+        }
         const batch = items.slice(i, i + BATCH_SIZE);
         const outcomes = await Promise.all(
           batch.map((item) => processWishlistItem(item, { fresh })),
@@ -626,13 +633,7 @@ async function processVisibleItems({ fresh = false } = {}) {
         for (const outcome of outcomes) {
           if (outcome in counts) counts[outcome]++;
         }
-
-        // The pause spaces out requests to Amazon. A batch whose rows were
-        // all skipped sent none, so the next batch need not wait.
-        const sentRequests = outcomes.some((outcome) => outcome !== "skipped");
-        if (sentRequests && i + BATCH_SIZE < items.length) {
-          await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ITEMS));
-        }
+        owesDelay = outcomes.some((outcome) => outcome !== "skipped");
       }
     } while (scanRequestedWhileBusy);
 
