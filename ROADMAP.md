@@ -48,6 +48,8 @@ Open follow-up:
 
 - **`npm test` harness.** Done. It runs the headless Playwright happy path and the label render spec. (FIS-39)
 - **Retry with backoff on offer-fetch failures.** Done in [PR #23](https://github.com/jamesfishwick/amazon-used/pull/23). Policy: 3 attempts, 500 ms base, 2x multiplier, 4000 ms cap. A CAPTCHA page fails at once with no retry, and a page with no offers panel is a failure, never "no offers". When a fetch fails, the book shows "Offer fetch failed" with a Retry button instead of quietly dropping out of the list. See the decision log for why it retries on tab-layer signals and not HTTP status codes. ([#28](https://github.com/jamesfishwick/amazon-used/issues/28))
+- **Read the offers panel only once it holds an offer.** Done in [PR #34](https://github.com/jamesfishwick/amazon-used/pull/34). An empty offer list no longer counts as loaded, and Amazon's "no other sellers" message waits 2 seconds for a pinned offer before the book reports zero offers. ([#32](https://github.com/jamesfishwick/amazon-used/issues/32), [#33](https://github.com/jamesfishwick/amazon-used/issues/33))
+- **Two possible early reads.** Not started, and neither shows up in any saved test page, so each needs a live `amazon.com` page to confirm first. A pinned offer can end the wait before the rest of the list loads ([#35](https://github.com/jamesfishwick/amazon-used/issues/35)). An offer that renders before its price fails as a page change with no retry ([#36](https://github.com/jamesfishwick/amazon-used/issues/36)).
 - **Per-ASIN response caching.** Not started. Cache offer results per ASIN with a TTL so repeat scans hit Amazon less and are less likely to trip rate limits. No design yet; the TTL needs picking. ([#25](https://github.com/jamesfishwick/amazon-used/issues/25))
 - **Playwright security advisory.** Done in [PR #31](https://github.com/jamesfishwick/amazon-used/pull/31). `playwright` 1.66.1 clears the advisory and installs Chromium on the Ubuntu 26.04 CI runner, which 1.53.1 could not. ([#27](https://github.com/jamesfishwick/amazon-used/issues/27))
 
@@ -75,9 +77,7 @@ A designed icon replaces the placeholder in a later release.
 
 ## Open pull requests
 
-| PR                                                          | What                                                                                              | Note                                                                               |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [#21](https://github.com/jamesfishwick/amazon-used/pull/21) | `docs/SALVAGE-INVENTORY.md`: keep/rework/drop inventory for a server-side engine rewrite (FIS-12) | That rewrite was shelved (see decision log), so this is reference material at most |
+None. [PR #21](https://github.com/jamesfishwick/amazon-used/pull/21), the salvage inventory for the shelved server rewrite, was closed unmerged and its branch kept.
 
 ## Later, not scheduled
 
@@ -90,6 +90,7 @@ A designed icon replaces the placeholder in a later release.
 - **2026-04-20: One product.** Ship the Chrome extension only. A server-side price engine with a web UI was considered and shelved. (FIS-103)
 - **2026-04-21: Retry design.** Keep the tab-based offer fetch and retry on what the tab layer can see: tab-create errors, `sendMessage` rejections, a 30-second timeout, `extractOffers` failing, and a new CAPTCHA check in `offers-content.js`. Amazon usually answers rate-limiting with an HTTP 200 CAPTCHA page, not a 429, so status codes would miss the real failure. A service-worker `fetch()` would hit an anti-bot surface nobody has tested. `chrome.webRequest` would widen permissions during store review. (FIS-108)
 - **2026-12-26: No retry on a CAPTCHA.** A CAPTCHA does not clear in the 500 ms and 1000 ms backoff window, and each retry opens another hidden tab while Amazon is already rate-limiting. The book fails at once with a Retry button for later. ([PR #23](https://github.com/jamesfishwick/amazon-used/pull/23))
+- **2026-12-26: An empty offer list waits out the timeout.** An empty list used to fail on each attempt without waiting for it to fill in. It now waits the full 20 seconds on each of 3 attempts, at least 70 seconds per book, before "Offer fetch failed" and its Retry button show, because reading it early reported real offers as missing. A "no other sellers" message first seen in the last 2 seconds of the wait fails and retries, so it never reports zero unconfirmed. ([PR #34](https://github.com/jamesfishwick/amazon-used/pull/34))
 
 ## About the FIS-* ticket numbers
 
