@@ -8,6 +8,8 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-27
+
 ### Added
 
 - `ROADMAP.md`: the canonical roadmap, decision log, and open work, replacing the `FIS-23` plan from the retired ticket tracker.
