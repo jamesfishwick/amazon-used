@@ -16,7 +16,7 @@ function _extractPrice(priceText) {
 
 // Single attempt at fetching offers for an ASIN. Returns
 //   { ok: true, value: offers[] } on success, or
-//   { ok: false, reason } when the tab layer reports a transient failure.
+//   { ok: false, reason, retryable? } when the tab layer reports a failure.
 // Never throws — all failure surfaces are normalized to { ok: false, reason }.
 function fetchOffersOnce(asin, productType, currentFormat) {
   const offersUrl = `https://www.amazon.com/dp/${asin}/ref=olp-opf-redir?aod=1&ie=UTF8&condition=ALL`;
@@ -69,7 +69,12 @@ function fetchOffersOnce(asin, productType, currentFormat) {
                 }
                 if (response.success === false) {
                   const reasonDetail = response.reason || response.error || "unknown";
-                  done({ ok: false, reason: `extract-failed: ${reasonDetail}` });
+                  done({
+                    ok: false,
+                    reason: `extract-failed: ${reasonDetail}`,
+                    // A CAPTCHA does not clear within the backoff window.
+                    retryable: reasonDetail !== "robot-check",
+                  });
                   return;
                 }
                 done({ ok: true, value: response.offers || [] });
@@ -144,27 +149,6 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
   if (request.action === "updateProgress") {
     chrome.runtime.sendMessage(request);
-    return true;
-  }
-
-  if (request.action === "checkProduct") {
-    fetchAllPrices(request.asin, request.productType || "unknown", request.currentFormat)
-      .then((result) => {
-        const prices = result.ok ? result.value : [];
-        const response =
-          prices.length > 0
-            ? {
-                hasUsed: prices.some((p) => p.type === "Used"),
-                lowestUsedPrice: prices.find((p) => p.type === "Used")?.price,
-                prices,
-              }
-            : null;
-        sendResponse(response);
-      })
-      .catch((error) => {
-        console.error("Error checking product:", error);
-        sendResponse(null);
-      });
     return true;
   }
 });

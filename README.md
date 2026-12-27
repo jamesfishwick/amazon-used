@@ -19,7 +19,7 @@ Chrome extension that scans your Amazon wishlist and surfaces the **lowest total
 
 ## Known issues
 
-- A transient Amazon failure (timeout, CAPTCHA page) can drop a book from the results without a visible error. Retry with backoff is in review; see [ROADMAP.md](ROADMAP.md).
+- When Amazon rate-limits with a CAPTCHA page, the books it hits show "Offer fetch failed" right away instead of retrying, because a CAPTCHA doesn't clear in seconds. Wait a minute, then press Retry on each one.
 
 ## Install
 

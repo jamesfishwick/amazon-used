@@ -26,8 +26,10 @@ function formatLogLine(asin, attempt, max, reason) {
 }
 
 // Run `attemptFn` up to `RETRY_MAX_ATTEMPTS` times. `attemptFn` must return
-// { ok: true, value } on success or { ok: false, reason } on a retryable
-// failure. Any thrown error is treated as a retryable failure with
+// { ok: true, value } on success or { ok: false, reason } on failure. A
+// failure with `retryable: false` stops at once: a second tab a second later
+// cannot clear it, and would only add load while Amazon is rate-limiting.
+// Any thrown error is treated as a retryable failure with
 // reason = `threw: <message>`.
 async function retryWithBackoff(attemptFn, options) {
   const opts = options || {};
@@ -52,6 +54,10 @@ async function retryWithBackoff(attemptFn, options) {
 
     lastReason = result?.reason || "unknown";
     if (debug) log(formatLogLine(asin, attempt, max, lastReason));
+
+    if (result?.retryable === false) {
+      return { ok: false, reason: lastReason, attempts: attempt };
+    }
 
     if (attempt < max) {
       await sleep(computeBackoffMs(attempt));

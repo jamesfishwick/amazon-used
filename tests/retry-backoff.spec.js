@@ -7,12 +7,20 @@
 //   2. Integration tier: offer-retry.js + offers-content.js in a Playwright
 //      page. Stubs the first extract attempt to fail, runs the real fixture
 //      on the second, and asserts the ASIN still reaches the sorted results.
+//   3. Extract-failure tier: offers-content.js against pages with no offers
+//      root (CAPTCHA, sign-in, late CAPTCHA), on a fake clock so the 20s
+//      wait passes instantly. None of them may report success.
+//   4. Background tier: the real src/background.js in a Node vm with a fake
+//      chrome.tabs, one case per failure the tab layer can see.
+//   5. Content tier: src/content.js on the wishlist fixture. An exhausted
+//      fetch renders the failure box, and Retry re-runs the item.
 //
 // Exits 0 on pass, 1 on any assertion or runtime failure.
 
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { chromium } = require("playwright");
 
 const OfferRetry = require("../src/offer-retry.js");
@@ -164,6 +172,34 @@ async function runUnitTier(reporter) {
       JSON.stringify(result),
     );
   }
+
+  // retryable: false → stop after the first attempt, no backoff sleep.
+  {
+    const sleeps = [];
+    let attemptCount = 0;
+    const result = await OfferRetry.retryWithBackoff(
+      async () => {
+        attemptCount++;
+        return { ok: false, reason: "extract-failed: robot-check", retryable: false };
+      },
+      {
+        asin: "B0TEST0005",
+        debug: false,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      },
+    );
+    reporter.expect(
+      "retryable:false stops at attempt 1 with no sleep",
+      result.ok === false &&
+        result.attempts === 1 &&
+        attemptCount === 1 &&
+        sleeps.length === 0 &&
+        result.reason === "extract-failed: robot-check",
+      JSON.stringify({ result, attemptCount, sleeps }),
+    );
+  }
 }
 
 async function runIntegrationTier(reporter) {
@@ -277,10 +313,366 @@ async function runIntegrationTier(reporter) {
   }
 }
 
+// Run offers-content.js's extractOffers on one fixture. The page clock is
+// faked, so the 20s offers-root wait is crossed with runFor, not waited out.
+async function extractOn(ctx, base, fixture) {
+  const page = await ctx.newPage();
+  try {
+    await page.clock.install();
+    await page.addInitScript(() => {
+      window.chrome = {
+        runtime: {
+          id: "test-harness",
+          onMessage: {
+            addListener: (cb) => {
+              window.__offersListener = cb;
+            },
+          },
+        },
+      };
+    });
+    await page.goto(`${base}/${fixture}`, { waitUntil: "domcontentloaded" });
+    await page.addScriptTag({ path: path.join(ROOT, "src", "offers-content.js") });
+    await page.evaluate(() => {
+      window.__extractResult = null;
+      window.__offersListener({ action: "extractOffers" }, null, (response) => {
+        window.__extractResult = response;
+      });
+    });
+    for (let i = 0; i < 5; i++) {
+      const result = await page.evaluate(() => window.__extractResult);
+      if (result) return result;
+      await page.clock.runFor(21000);
+    }
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
+async function runExtractFailureTier(reporter) {
+  console.log("Extract-failure tier: no offers root never reports success");
+
+  const { server, port } = await staticServer();
+  const base = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext();
+
+    const captcha = await extractOn(ctx, base, "robot-check.html");
+    reporter.expect(
+      "CAPTCHA page -> { success:false, reason:'robot-check' }",
+      captcha?.success === false && captcha.reason === "robot-check",
+      JSON.stringify(captcha),
+    );
+
+    const noRoot = await extractOn(ctx, base, "offers-no-root.html");
+    reporter.expect(
+      "page with no offers root -> { success:false, reason:'offers-root-missing' }",
+      noRoot?.success === false && noRoot.reason === "offers-root-missing",
+      JSON.stringify(noRoot),
+    );
+
+    const empty = await extractOn(ctx, base, "offers-empty-root.html");
+    reporter.expect(
+      "offers root with no offers by the timeout -> reason 'offers-empty-after-timeout'",
+      empty?.success === false && empty.reason === "offers-empty-after-timeout",
+      JSON.stringify(empty),
+    );
+
+    const late = await extractOn(ctx, base, "offers-captcha-late.html");
+    reporter.expect(
+      "CAPTCHA injected after load -> reason 'robot-check' on timeout",
+      late?.success === false && late.reason === "robot-check",
+      JSON.stringify(late),
+    );
+
+    const real = await extractOn(ctx, base, "offers-0374157359.html");
+    reporter.expect(
+      "real offers fixture still succeeds with offers",
+      real?.success === true && real.offers.length >= 1,
+      JSON.stringify(real && { success: real.success, n: real.offers?.length }),
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+// Load the real background.js into a Node vm. `scenario` drives the fake
+// chrome.tabs. Timers are scaled 1000x down so the 30s tab timeout and the
+// backoff sleeps take milliseconds, in the same order.
+function loadBackground(scenario) {
+  const created = [];
+  const removed = [];
+  const updatedListeners = new Set();
+  let nextTabId = 1;
+  let onMessage = null;
+
+  const chrome = {
+    tabs: {
+      create: async (opts) => {
+        created.push(opts);
+        if (scenario.createFails) throw new Error("No current window");
+        const tab = { id: nextTabId++ };
+        if (!scenario.neverLoads) {
+          setTimeout(() => {
+            for (const listener of [...updatedListeners]) {
+              listener(tab.id, { status: "complete" });
+            }
+          }, 0);
+        }
+        return tab;
+      },
+      remove: async (id) => {
+        removed.push(id);
+      },
+      onUpdated: {
+        addListener: (l) => updatedListeners.add(l),
+        removeListener: (l) => updatedListeners.delete(l),
+      },
+      sendMessage: async (tabId, msg) => scenario.reply(tabId, msg),
+    },
+    runtime: {
+      onMessage: {
+        addListener: (cb) => {
+          onMessage = cb;
+        },
+      },
+      sendMessage: () => {},
+    },
+  };
+
+  const sandbox = {
+    chrome,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout: (fn, ms) => setTimeout(fn, Math.ceil((ms || 0) / 1000)),
+    clearTimeout,
+  };
+  sandbox.self = sandbox;
+  const context = vm.createContext(sandbox);
+  sandbox.importScripts = (name) => {
+    const file = path.join(ROOT, "src", name);
+    vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
+  };
+  const bgFile = path.join(ROOT, "src", "background.js");
+  vm.runInContext(fs.readFileSync(bgFile, "utf8"), context, { filename: bgFile });
+
+  const fetchPrices = (asin) =>
+    new Promise((resolve) => {
+      onMessage({ action: "fetchPrices", asin, productType: "book" }, null, resolve);
+    });
+  return { fetchPrices, created, removed };
+}
+
+async function runBackgroundTier(reporter) {
+  console.log("Background tier: real background.js, fake chrome.tabs");
+
+  const cases = [
+    {
+      label: "tab-create rejection",
+      scenario: { createFails: true },
+      reasonPrefix: "tab-create-failed:",
+      attempts: 3,
+      tabs: 0,
+    },
+    {
+      label: "sendMessage rejection",
+      scenario: {
+        reply: async () => {
+          throw new Error("Could not establish connection");
+        },
+      },
+      reasonPrefix: "message-error:",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "tab never finishes loading (30s timeout)",
+      scenario: { neverLoads: true },
+      reasonPrefix: "timeout",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "extract reports success:false",
+      scenario: { reply: async () => ({ success: false, reason: "offers-root-missing" }) },
+      reasonPrefix: "extract-failed: offers-root-missing",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "robot-check is not retried",
+      scenario: { reply: async () => ({ success: false, reason: "robot-check" }) },
+      reasonPrefix: "extract-failed: robot-check",
+      attempts: 1,
+      tabs: 1,
+    },
+  ];
+
+  for (const c of cases) {
+    const bg = loadBackground(c.scenario);
+    const res = await bg.fetchPrices("B0BGTEST01");
+    reporter.expect(
+      `${c.label} -> success:false, reason '${c.reasonPrefix}...', attempts ${c.attempts}`,
+      res?.success === false &&
+        typeof res.reason === "string" &&
+        res.reason.startsWith(c.reasonPrefix) &&
+        res.attempts === c.attempts,
+      JSON.stringify(res),
+    );
+    reporter.expect(
+      `${c.label} -> ${c.attempts} tab(s) opened, ${c.tabs} closed`,
+      bg.created.length === c.attempts && bg.removed.length === c.tabs,
+      `created=${bg.created.length} removed=${bg.removed.length}`,
+    );
+  }
+
+  {
+    const bg = loadBackground({ reply: async () => ({ success: true, offers: [] }) });
+    const res = await bg.fetchPrices("B0BGTEST02");
+    reporter.expect(
+      "real no-sellers page -> success with [] on attempt 1, no retry",
+      res?.success === true &&
+        Array.isArray(res.prices) &&
+        res.prices.length === 0 &&
+        res.attempts === 1 &&
+        bg.created.length === 1,
+      JSON.stringify(res),
+    );
+  }
+
+  {
+    let calls = 0;
+    const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+    const bg = loadBackground({
+      reply: async () => {
+        calls++;
+        return calls === 1
+          ? { success: false, reason: "offers-empty-after-timeout" }
+          : { success: true, offers: [offer] };
+      },
+    });
+    const res = await bg.fetchPrices("B0BGTEST03");
+    reporter.expect(
+      "one failed extract then success -> offers returned on attempt 2",
+      res?.success === true && res.attempts === 2 && res.prices[0]?.price === 4.5,
+      JSON.stringify(res),
+    );
+    reporter.expect(
+      "each attempt closes its own tab",
+      bg.created.length === 2 && bg.removed.length === 2 && bg.removed[0] !== bg.removed[1],
+      `created=${bg.created.length} removed=${JSON.stringify(bg.removed)}`,
+    );
+  }
+}
+
+async function runContentTier(reporter) {
+  console.log("Content tier: failure box and Retry in content.js");
+
+  const { server, port } = await staticServer();
+  const base = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      window.__fetchCalls = 0;
+      window.__nextResponses = [];
+      window.chrome = {
+        runtime: {
+          id: "test-harness",
+          onMessage: { addListener: () => {} },
+          sendMessage: async () => {
+            window.__fetchCalls++;
+            return window.__nextResponses.shift();
+          },
+        },
+      };
+    });
+    await page.goto(`${base}/wishlist.html`, { waitUntil: "domcontentloaded" });
+    await page.addScriptTag({ path: path.join(ROOT, "src", "content.js") });
+
+    const hostile = '<img src="x" id="injected">';
+    const failed = await page.evaluate(async (reason) => {
+      window.__nextResponses.push({ success: false, reason, attempts: 3 });
+      const item = findWishlistItems()[0];
+      await processWishlistItem(item);
+      const box = item.querySelector(".amz-price-checker-failure");
+      return {
+        hasBox: !!box,
+        reasonText: box?.querySelector(".amz-price-checker-failure-reason")?.textContent || "",
+        injected: !!document.getElementById("injected"),
+        hasRetry: !!box?.querySelector(".amz-price-checker-retry"),
+      };
+    }, hostile);
+    reporter.expect(
+      "exhausted fetch renders the failure box with a Retry button",
+      failed.hasBox && failed.hasRetry,
+      JSON.stringify(failed),
+    );
+    reporter.expect(
+      "failure reason is shown as text, not parsed as markup",
+      failed.reasonText.includes(hostile) && !failed.injected,
+      JSON.stringify(failed),
+    );
+
+    const retried = await page.evaluate(async () => {
+      window.__nextResponses.push({
+        success: true,
+        prices: [{ type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 }],
+        attempts: 1,
+      });
+      const item = findWishlistItems()[0];
+      item.querySelector(".amz-price-checker-retry").click();
+      // The failure box is replaced by the loading box first, then the price.
+      const rendered = () =>
+        item.querySelector(".amz-price-checker-display")?.textContent.includes("$4.50");
+      for (let i = 0; i < 100 && !rendered(); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const display = item.querySelector(".amz-price-checker-display");
+      return {
+        failureGone: !item.querySelector(".amz-price-checker-failure"),
+        text: display?.textContent || "",
+        calls: window.__fetchCalls,
+      };
+    });
+    reporter.expect(
+      "Retry re-fetches and replaces the failure box with the price",
+      retried.failureGone && retried.text.includes("$4.50") && retried.calls === 2,
+      JSON.stringify(retried),
+    );
+
+    const stuck = await page.evaluate(async () => {
+      window.__nextResponses.push({ success: false, reason: "timeout", attempts: 3 });
+      const item = findWishlistItems()[1];
+      await processWishlistItem(item);
+      // The extension reloads while the failure box is up.
+      window.chrome.runtime.id = undefined;
+      const button = item.querySelector(".amz-price-checker-retry");
+      button.click();
+      await new Promise((r) => setTimeout(r, 50));
+      return { disabled: button.disabled, label: button.textContent };
+    });
+    reporter.expect(
+      "Retry with a dead extension context re-enables the button",
+      stuck.disabled === false && stuck.label === "Retry",
+      JSON.stringify(stuck),
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
 async function run() {
   const reporter = makeReporter();
   await runUnitTier(reporter);
   await runIntegrationTier(reporter);
+  await runExtractFailureTier(reporter);
+  await runBackgroundTier(reporter);
+  await runContentTier(reporter);
   if (reporter.failures.length) {
     console.log(`\nFAIL: ${reporter.failures.length} assertion(s) failed`);
     process.exit(1);

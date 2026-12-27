@@ -269,13 +269,13 @@ function displayPriceFailure(item, reason, asin, _productType, _currentFormat) {
   `;
 
   const reasonLabel = typeof reason === "string" && reason ? reason : "unknown";
+  // Static markup only. The ASIN comes from Amazon's page and the reason
+  // crosses the message channel, so both go in as text, never as markup.
   display.innerHTML = `
     <div style="font-weight: bold; color: #B71C1C; margin-bottom: 4px;">
       Offer fetch failed — retry
     </div>
-    <div style="font-size: 12px; color: #5F6368; margin-bottom: 6px;">
-      ASIN ${asin} — reason: ${reasonLabel}
-    </div>
+    <div class="amz-price-checker-failure-reason" style="font-size: 12px; color: #5F6368; margin-bottom: 6px;"></div>
     <button type="button" class="amz-price-checker-retry" style="
       padding: 4px 10px;
       font-size: 12px;
@@ -287,14 +287,26 @@ function displayPriceFailure(item, reason, asin, _productType, _currentFormat) {
     ">Retry</button>
   `;
 
+  display.querySelector(".amz-price-checker-failure-reason").textContent =
+    `ASIN ${asin} — reason: ${reasonLabel}`;
+
   const retryButton = display.querySelector(".amz-price-checker-retry");
   retryButton.addEventListener("click", () => {
     retryButton.disabled = true;
     retryButton.textContent = "Retrying...";
     processedASINs.delete(asin);
-    processWishlistItem(item).catch((error) => {
-      console.error(`Retry failed for ${asin}:`, error);
-    });
+    processWishlistItem(item)
+      .catch((error) => {
+        console.error(`Retry failed for ${asin}:`, error);
+      })
+      .finally(() => {
+        // processWishlistItem can return without re-rendering (extension
+        // context gone), which would leave this button disabled for good.
+        if (display.isConnected) {
+          retryButton.disabled = false;
+          retryButton.textContent = "Retry";
+        }
+      });
   });
 
   const priceSection = item.querySelector(".a-row.a-size-small.itemPriceDrop, .a-row.a-size-small");

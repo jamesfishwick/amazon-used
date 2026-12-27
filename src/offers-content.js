@@ -267,8 +267,8 @@
   }
 
   // Amazon serves a CAPTCHA page (HTTP 200, not 429) when it rate-limits a
-  // scrape-like fetch. The offers container never renders, so the parser
-  // silently produces zero offers without this short-circuit.
+  // scrape-like fetch. This matches two known CAPTCHA signatures. Any other
+  // page that hides the offers root still fails, as offers-root-missing.
   function detectRobotCheck() {
     const bodyText = document.body?.innerText || "";
     if (bodyText.includes("Enter the characters you see below")) return true;
@@ -276,6 +276,9 @@
     return false;
   }
 
+  // Only an explicit "no other sellers" page may report zero offers as a
+  // success. Every other empty outcome is a failure the caller can retry,
+  // because an empty success renders as "no offers" with no error.
   async function extractOffers() {
     try {
       if (detectRobotCheck()) {
@@ -284,10 +287,17 @@
       }
       const result = await waitForOffersToLoad();
       if (result.noSellers) return { success: true, offers: [] };
-      if (result.timeout && DEBUG_MODE) {
-        console.log("TIMEOUT - parsing whatever is rendered");
+      if (!result.div) {
+        // A CAPTCHA injected after load shows up only now.
+        const reason = detectRobotCheck() ? "robot-check" : "offers-root-missing";
+        if (DEBUG_MODE) console.log(`NO OFFERS ROOT: ${reason}`);
+        return { success: false, reason };
       }
       const offers = parseOffersFromDiv(result.div);
+      if (result.timeout && offers.length === 0) {
+        if (DEBUG_MODE) console.log("TIMEOUT with an empty offers root");
+        return { success: false, reason: "offers-empty-after-timeout" };
+      }
       return { success: true, offers };
     } catch (error) {
       return { success: false, reason: `threw: ${error.message}` };
