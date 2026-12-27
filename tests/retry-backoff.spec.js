@@ -422,6 +422,13 @@ async function runExtractFailureTier(reporter) {
       JSON.stringify(digital),
     );
 
+    const digitalSmall = await extractOn(ctx, base, "offers-all-digital-small.html");
+    reporter.expect(
+      "small digital-only panel that times out -> still 'offers-all-digital'",
+      digitalSmall?.success === false && digitalSmall.reason === "offers-all-digital",
+      JSON.stringify(digitalSmall),
+    );
+
     const unreadablePinned = await extractOn(ctx, base, "offers-no-sellers-unreadable-pinned.html");
     reporter.expect(
       "'no other sellers' beside an unreadable pinned offer -> reason 'offers-unparsed'",
@@ -758,10 +765,16 @@ async function runContentTier(reporter) {
     const hints = await page.evaluate(() => ({
       unreachable: failureHint("message-error: Could not establish connection"),
       digital: failureHint("extract-failed: offers-all-digital"),
+      malformed: failureHint("message-error: malformed response"),
+      empty: failureHint("extract-failed: offers-panel-empty"),
     }));
     reporter.expect(
       "a connection failure blames the extension link, not Amazon's page",
-      hints.unreachable.includes("could not reach") && hints.digital.includes("digital editions"),
+      hints.unreachable.includes("could not reach") &&
+        hints.digital.includes("digital editions") &&
+        hints.malformed.includes("Reload this page") &&
+        !hints.malformed.includes("could not reach") &&
+        hints.empty.includes("still empty"),
       JSON.stringify(hints),
     );
     reporter.expect(

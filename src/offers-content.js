@@ -322,14 +322,19 @@
       const offers = parseOffersFromDiv(result.div, stats);
       if (offers.length === 0) {
         if (result.noSellers && stats.candidates === 0) return { success: true, offers: [] };
-        let reason = "offers-unparsed";
-        if (result.timeout) reason = "offers-empty-after-timeout";
-        else if (stats.candidates === 0) reason = "offers-panel-empty";
         // The digital test reads the whole offer, seller notes included, so
         // an all-digital panel is reported rather than shown as a real zero.
-        else if (stats.containers === stats.candidates && stats.digital === stats.containers) {
+        // It goes first because a small panel also times out, and a timeout
+        // is retried while a digital-only panel never changes.
+        let reason = "offers-unparsed";
+        if (
+          stats.candidates > 0 &&
+          stats.containers === stats.candidates &&
+          stats.digital === stats.containers
+        ) {
           reason = "offers-all-digital";
-        }
+        } else if (result.timeout) reason = "offers-empty-after-timeout";
+        else if (stats.candidates === 0) reason = "offers-panel-empty";
         if (DEBUG_MODE) console.log(`EMPTY PARSE: ${reason}`);
         return { success: false, reason };
       }
