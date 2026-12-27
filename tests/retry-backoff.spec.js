@@ -1648,8 +1648,10 @@ async function runContentTier(reporter) {
       };
       const originalSend = window.chrome.runtime.sendMessage;
       let onSend = null;
+      const freshness = {};
       window.chrome.runtime.sendMessage = async (msg) => {
         log.push(`send:${msg.asin}`);
+        freshness[msg.asin] = msg.fresh;
         if (onSend) await onSend(msg);
         return { success: false, error: "Offer extraction failed", reason: "robot-check" };
       };
@@ -1677,7 +1679,9 @@ async function runContentTier(reporter) {
         addRow(lateAsin);
         await processVisibleItems();
       };
-      await processVisibleItems();
+      // Run as a Rescan would, so the late row's pass shows whether it
+      // inherited fresh.
+      await processVisibleItems({ fresh: true });
       const acrossPasses = log;
 
       window.setTimeout = originalTimeout;
@@ -1687,6 +1691,7 @@ async function runContentTier(reporter) {
         allSkipped,
         firstBatchFailed,
         acrossPasses,
+        freshness,
         firstAsin: extractASIN(items[0]),
         lastAsin: extractASIN(last),
         lateAsin,
@@ -1708,6 +1713,11 @@ async function runContentTier(reporter) {
       JSON.stringify(spacing.acrossPasses) ===
         JSON.stringify([`send:${spacing.lastAsin}`, "wait", `send:${spacing.lateAsin}`]),
       JSON.stringify(spacing),
+    );
+    reporter.expect(
+      "a second pass during a Rescan reads the cache, since only the first pass was asked to skip it",
+      spacing.freshness[spacing.lastAsin] === true && spacing.freshness[spacing.lateAsin] === false,
+      JSON.stringify(spacing.freshness),
     );
   } finally {
     await browser.close();

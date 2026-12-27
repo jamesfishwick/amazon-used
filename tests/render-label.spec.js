@@ -125,6 +125,12 @@ async function run() {
         shipped: render([shipped, free]),
         free: render([free]),
         unknownOnly: render([unknown]),
+        // An offer missing totalPrice still shows item plus shipping.
+        mixed: render([
+          shipped,
+          unknown,
+          { type: "Used", condition: "", price: 6, shippingCost: 2 },
+        ]),
       };
     });
     const expectRender = (label, ok, detail) => (ok ? pass(label) : fail(label, detail));
@@ -161,6 +167,21 @@ async function run() {
         shown.free.text.includes("free shipping") &&
         shown.free.text.includes("Save $10.50"),
       shown.free.text,
+    );
+    expectRender(
+      "a table mixing known and unknown shipping labels each row, and derives a missing total",
+      JSON.stringify(shown.mixed.cells.slice(4)) ===
+        JSON.stringify([
+          "Used",
+          "$4.00",
+          "",
+          "shipping not listed",
+          "Used",
+          "$8.00",
+          "",
+          "$6.00 + $2.00 shipping",
+        ]) && shown.mixed.text.includes("Lowest Price: $7.98"),
+      JSON.stringify(shown.mixed.cells),
     );
     expectRender(
       "unknown shipping is named, and claims no saving",

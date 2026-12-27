@@ -214,14 +214,21 @@ function formatMoney(amount) {
   return `$${amount.toFixed(2)}`;
 }
 
+// Matches byTotalPrice in offers-content.js, so the renderer never labels as
+// known a shipping cost that the sort ranked as unknown.
+function shippingKnown(offer) {
+  return Number.isFinite(offer.shippingCost);
+}
+
 function offerTotal(offer) {
-  return typeof offer.totalPrice === "number" ? offer.totalPrice : offer.price;
+  if (Number.isFinite(offer.totalPrice)) return offer.totalPrice;
+  return offer.price + (shippingKnown(offer) ? offer.shippingCost : 0);
 }
 
 // How shipping makes up an offer's total. Unknown shipping is said out loud,
 // because that total is only the item price.
 function shippingText(offer) {
-  if (typeof offer.shippingCost !== "number") return "shipping not listed";
+  if (!shippingKnown(offer)) return "shipping not listed";
   if (offer.shippingCost === 0) return "free shipping";
   return `${formatMoney(offer.price)} + ${formatMoney(offer.shippingCost)} shipping`;
 }
@@ -280,7 +287,7 @@ function buildOffersSummary(display, item, prices, asin, productType, currentFor
   // Only a known total can claim a saving, since unknown shipping could
   // close the gap.
   const wishlistPrice = extractPrice(item.getAttribute("data-price"));
-  if (typeof lowest.shippingCost === "number" && wishlistPrice && wishlistPrice > lowestTotal) {
+  if (shippingKnown(lowest) && wishlistPrice && wishlistPrice > lowestTotal) {
     display.append(
       el(
         "div",
@@ -605,10 +612,14 @@ async function processVisibleItems({ fresh = false } = {}) {
     // that sent requests and paid before the next batch, which may belong to
     // a later pass, so a batch of rows that were all skipped never waits.
     let owesDelay = false;
+    let pass = 0;
     // A later pass skips rows already in processedASINs, so it only fetches
     // the ones that arrived during the pass before it.
     do {
       scanRequestedWhileBusy = false;
+      // Only the first pass is the scan that was asked for. Later passes come
+      // from lazy-loaded rows, which a plain scan would have read from cache.
+      const passFresh = pass++ === 0 && fresh;
       const items = findWishlistItems();
 
       if (items.length === 0) {
@@ -628,7 +639,7 @@ async function processVisibleItems({ fresh = false } = {}) {
         }
         const batch = items.slice(i, i + BATCH_SIZE);
         const outcomes = await Promise.all(
-          batch.map((item) => processWishlistItem(item, { fresh })),
+          batch.map((item) => processWishlistItem(item, { fresh: passFresh })),
         );
         for (const outcome of outcomes) {
           if (outcome in counts) counts[outcome]++;

@@ -251,8 +251,8 @@
   // An offer with unreadable shipping could cost anything once shipping is
   // added, so it never outranks an offer whose total is known.
   function byTotalPrice(a, b) {
-    const aUnknown = a.shippingCost === null;
-    const bUnknown = b.shippingCost === null;
+    const aUnknown = !Number.isFinite(a.shippingCost);
+    const bUnknown = !Number.isFinite(b.shippingCost);
     if (aUnknown !== bUnknown) return aUnknown ? 1 : -1;
     return a.totalPrice - b.totalPrice;
   }
