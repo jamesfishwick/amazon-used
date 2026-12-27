@@ -266,6 +266,48 @@ async function run() {
       "parity offers sorted ascending by totalPrice",
       parityOffers.every((o, i) => i === 0 || parityOffers[i - 1].totalPrice <= o.totalPrice),
     );
+
+    // --- Step 4: unknown shipping never outranks a known total ---
+    console.log("Step 4: unknown shipping ranks after every known total");
+    const unknownPage = await ctx.newPage();
+    await unknownPage.addInitScript(() => {
+      window.__offersListener = null;
+      window.chrome = {
+        runtime: {
+          id: "test-harness",
+          onMessage: {
+            addListener: (cb) => {
+              window.__offersListener = cb;
+            },
+          },
+        },
+      };
+    });
+    await unknownPage.goto(`${base}/offers-unknown-shipping.html`, {
+      waitUntil: "domcontentloaded",
+    });
+    await unknownPage.addScriptTag({ path: path.join(ROOT, "src", "offers-content.js") });
+    const unknownResponse = await unknownPage.evaluate(
+      () =>
+        new Promise((resolve) => {
+          window.__offersListener(
+            { action: "extractOffers", productType: "book", currentFormat: null },
+            null,
+            resolve,
+          );
+        }),
+    );
+    const ranked = (unknownResponse?.offers || []).map((o) => [o.seller, o.totalPrice]);
+    reporter.expect(
+      "known totals rank by total, and the $5.00 offer with no shipping comes last",
+      JSON.stringify(ranked) ===
+        JSON.stringify([
+          ["Amazon.com", 10],
+          ["ThriftBooks-Dallas", 12.99],
+          ["BookBarn", 5],
+        ]),
+      JSON.stringify(ranked),
+    );
   } finally {
     await browser.close();
     server.close();

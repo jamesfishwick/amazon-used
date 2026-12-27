@@ -8,6 +8,13 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Fixed
+
+- The price box shows each offer's total with shipping. Before, it sorted offers by total but displayed the item price alone, so a $3.99 copy with $3.99 shipping read "Lowest Price: $3.99". The headline, the "View all prices" table and the savings line now use the total, and a line under the headline shows how it adds up ("$3.99 + $3.99 shipping", "free shipping", or "shipping not listed").
+- An offer whose shipping Amazon doesn't list no longer counts as free. It ranks after every offer with a known total, and it never claims a saving. Offers cached by 1.5.0 were sorted the old way, so the cache version moves to 2 and the service worker drops them when it starts.
+- Offer type and condition, which come from Amazon's page, are inserted into the price box as text. Before, they went in as markup, so a heading that looked like HTML became a live element on the wishlist page.
+- A wishlist row that lazy-loads while a scan is running now gets its price in that scan. Before, the scan worked from the rows present when it started, and the request for a new scan was dropped because one was running, so a late row waited for the next scroll.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added

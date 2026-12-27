@@ -750,7 +750,13 @@ async function runBackgroundTier(reporter) {
 
   {
     let calls = 0;
-    const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+    const offer = {
+      type: "Used",
+      condition: "Good",
+      price: 4.5,
+      shippingCost: 3.99,
+      totalPrice: 8.49,
+    };
     const bg = loadBackground({
       reply: async () => {
         calls++;
@@ -776,7 +782,13 @@ async function runBackgroundTier(reporter) {
 }
 
 async function runOfferCacheCases(reporter) {
-  const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+  const offer = {
+    type: "Used",
+    condition: "Good",
+    price: 4.5,
+    shippingCost: 3.99,
+    totalPrice: 8.49,
+  };
   const found = { reply: async () => ({ success: true, offers: [offer] }) };
   const HOUR_MS = 60 * 60 * 1000;
   const prefix = loadBackground(found).read("OFFER_CACHE_PREFIX");
@@ -1081,7 +1093,9 @@ async function runContentTier(reporter) {
       const callsBefore = window.__fetchCalls;
       window.__nextResponses.push({
         success: true,
-        prices: [{ type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 }],
+        prices: [
+          { type: "Used", condition: "Good", price: 4.5, shippingCost: 3.99, totalPrice: 8.49 },
+        ],
         attempts: 1,
       });
       const item = findWishlistItems()[0];
@@ -1101,7 +1115,10 @@ async function runContentTier(reporter) {
     });
     reporter.expect(
       "Retry re-fetches and replaces the failure box with the price",
-      retried.failureGone && retried.text.includes("$4.50") && retried.newCalls === 1,
+      retried.failureGone &&
+        retried.text.includes("Lowest Price: $8.49") &&
+        retried.text.includes("$4.50 + $3.99 shipping") &&
+        retried.newCalls === 1,
       JSON.stringify(retried),
     );
 
@@ -1280,7 +1297,13 @@ async function runContentTier(reporter) {
     const aged = await page.evaluate(async () => {
       const HOUR_MS = 60 * 60 * 1000;
       const now = Date.now();
-      const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+      const offer = {
+        type: "Used",
+        condition: "Good",
+        price: 4.5,
+        shippingCost: 3.99,
+        totalPrice: 8.49,
+      };
       const read = () => {
         const display = findWishlistItems()[0].querySelector(".amz-price-checker-display");
         return {
@@ -1446,7 +1469,13 @@ async function runContentTier(reporter) {
       }
 
       const [first, second] = findWishlistItems();
-      const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+      const offer = {
+        type: "Used",
+        condition: "Good",
+        price: 4.5,
+        shippingCost: 3.99,
+        totalPrice: 8.49,
+      };
       for (const [item, prices] of [
         [first, [offer]],
         [second, []],
@@ -1514,6 +1543,57 @@ async function runContentTier(reporter) {
       "a row that throws still releases the scan lock, so Rescan isn't blocked for good",
       thrown.error === "render blew up" && thrown.stuck === false,
       JSON.stringify(thrown),
+    );
+
+    const lazy = await page.evaluate(async () => {
+      const items = findWishlistItems();
+      for (const item of items) processedASINs.add(extractASIN(item));
+      // One row is left to do, so the scan is still running when the late row lands.
+      processedASINs.delete(extractASIN(items[0]));
+      const lateAsin = "0553573403";
+      const sent = [];
+      let during;
+      const original = window.chrome.runtime.sendMessage;
+      window.chrome.runtime.sendMessage = async (msg) => {
+        sent.push(msg.asin);
+        if (sent.length === 1) {
+          // Amazon lazy-loads a row while the first fetch is in flight, and
+          // the observer asks for a scan, as content.js's observer does.
+          const late = items[0].cloneNode(true);
+          late.querySelector(".amz-price-checker-display")?.remove();
+          late.setAttribute("data-itemid", "LATEROW");
+          late.setAttribute(
+            "data-reposition-action-params",
+            JSON.stringify({ itemExternalId: `ASIN:${lateAsin}|ATVPDKIKX0DER` }),
+          );
+          items[0].parentNode.append(late);
+          during = await processVisibleItems();
+        }
+        return {
+          success: true,
+          prices: [{ type: "Used", condition: "Good", price: 3, shippingCost: 0, totalPrice: 3 }],
+          attempts: 1,
+        };
+      };
+      const counts = await processVisibleItems();
+      window.chrome.runtime.sendMessage = original;
+      return {
+        during,
+        counts,
+        sent,
+        lateAsin,
+        lateShown: !!document.querySelector('[data-itemid="LATEROW"] .amz-price-checker-display'),
+        stuck: isProcessing,
+      };
+    });
+    reporter.expect(
+      "a row that loads during a scan is picked up by that scan before it ends",
+      lazy.during === null &&
+        lazy.sent.includes(lazy.lateAsin) &&
+        lazy.counts?.fetched === 2 &&
+        lazy.lateShown &&
+        lazy.stuck === false,
+      JSON.stringify(lazy),
     );
   } finally {
     await browser.close();
