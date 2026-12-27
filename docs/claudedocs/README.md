@@ -21,8 +21,7 @@ Deep technical notes on how Cheapest Read actually pulls offer data from Amazon.
 
 ## Extraction parity metrics
 
-Milestone B (FIS-38) landed 2026-04-18. Measured live against 5 ASINs (new + used,
-paperback + hardcover + mass market), 49 offers total:
+Milestone B (FIS-38) landed 2026-04-18. Measured live against 5 ASINs (new + used, paperback + hardcover), 49 offers total. None of the five is a mass-market edition. The ASINs, with a mass-market and a new-only book added, live in [`tests/fixtures/benchmark-asins.json`](../../tests/fixtures/benchmark-asins.json).
 
 | ASIN       | Offers | Seller | Condition | Duplicates |
 |------------|-------:|-------:|----------:|-----------:|

@@ -42,7 +42,7 @@ Seller and condition extraction reach 100% on a 5-ASIN live sample (new, used, p
 
 Open follow-up:
 
-- **Benchmark ASIN fixture.** Commit the sample as `tests/fixtures/benchmark-asins.json`: at least 5 `amazon.com` ASINs, each tagged `new_only`, `used`, `hardcover`, `paperback` or `mass_market` (every tag at least once), with the product URL and the date each page was checked live. It must parse with `jq`. Right now the sample exists only as the table in `claudedocs/`. ([#26](https://github.com/jamesfishwick/amazon-used/issues/26))
+- **Benchmark ASIN fixture.** Done in [PR #45](https://github.com/jamesfishwick/amazon-used/pull/45). `tests/fixtures/benchmark-asins.json` lists 7 `amazon.com` books covering every tag, each checked live on 2026-12-27 with offers that day. `tests/README.md` records how. ([#26](https://github.com/jamesfishwick/amazon-used/issues/26))
 
 ### C: Harden for daily use (in progress)
 
