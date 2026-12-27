@@ -19,7 +19,8 @@ const NON_RETRYABLE_EXTRACT_REASONS = new Set([
 ]);
 // Used-book offers move during the day, so a result older than this is
 // refetched. Every fetch avoided is one less hidden tab Amazon can answer
-// with a CAPTCHA.
+// with a CAPTCHA. CACHE_AGE_LIMIT_MS in content.js copies this value for the
+// row labels, so change both together.
 const OFFER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 // Bump the version when the offer shape changes. Startup prune drops every
 // entry under an older prefix, so old shapes are never served.

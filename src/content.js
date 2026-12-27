@@ -176,6 +176,35 @@ function formatCacheAge(fetchedAt, now = Date.now()) {
   return `${Math.floor(minutes / 60)}h`;
 }
 
+// Mirrors OFFER_CACHE_TTL_MS in background.js. A result this old would be
+// refetched on the next scan, so its label stops reading as current.
+const CACHE_AGE_LIMIT_MS = 6 * 60 * 60 * 1000;
+
+// The age label for a cached result. `empty` is the "no other sellers" case.
+function cacheAgeText(fetchedAt, empty, now = Date.now()) {
+  const age = formatCacheAge(fetchedAt, now);
+  if (now - fetchedAt >= CACHE_AGE_LIMIT_MS) {
+    return empty
+      ? `No other sellers as of ${age} ago, which may be out of date. Rescan to refresh.`
+      : `Prices from ${age} ago may be out of date. Rescan to refresh.`;
+  }
+  return empty
+    ? `No other sellers as of ${age} ago`
+    : `Prices as of ${age} ago. Rescan to refresh.`;
+}
+
+// A label is written when its row is drawn, so on a tab left open it would
+// keep its draw-time age. This rewrites each one from its stored fetch time.
+function refreshCacheAges(now = Date.now()) {
+  for (const el of document.querySelectorAll("[data-fetched-at]")) {
+    el.textContent = cacheAgeText(
+      Number(el.dataset.fetchedAt),
+      el.dataset.ageEmpty === "true",
+      now,
+    );
+  }
+}
+
 // `cachedAt` is the fetch time of a result served from the offer cache, or
 // null when there is none to show (a live fetch, or a cached result with no
 // fetch time). A null `cachedAt` gets no age label.
@@ -207,10 +236,13 @@ function displayPriceInfo(
     display.innerHTML = "⏳ Checking all prices...";
   } else if (prices.length === 0) {
     // An empty success only comes from Amazon's "no other sellers" page.
-    display.textContent =
-      cachedAt === null
-        ? "No other sellers right now"
-        : `No other sellers as of ${formatCacheAge(cachedAt)} ago`;
+    if (cachedAt === null) {
+      display.textContent = "No other sellers right now";
+    } else {
+      display.dataset.fetchedAt = String(cachedAt);
+      display.dataset.ageEmpty = "true";
+      display.textContent = cacheAgeText(cachedAt, true);
+    }
   } else {
     const lowestPrice = prices[0];
     const wishlistPrice = extractPrice(item.getAttribute("data-price"));
@@ -273,7 +305,8 @@ function displayPriceInfo(
       const age = document.createElement("div");
       age.className = "amz-price-checker-age";
       age.style.cssText = "font-size: 11px; color: #666; margin-top: 5px;";
-      age.textContent = `Prices as of ${formatCacheAge(cachedAt)} ago. Rescan to refresh.`;
+      age.dataset.fetchedAt = String(cachedAt);
+      age.textContent = cacheAgeText(cachedAt, false);
       display.appendChild(age);
     }
   }
@@ -575,6 +608,15 @@ function observeWishlist() {
   return observer;
 }
 
+// Chrome throttles timers in a hidden tab, so a tab coming back into view
+// refreshes at once instead of waiting for the next tick.
+function startCacheAgeRefresh() {
+  setInterval(() => refreshCacheAges(), 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshCacheAges();
+  });
+}
+
 // Main initialization function
 async function init() {
   console.log("Cheapest Read: Active");
@@ -608,6 +650,8 @@ async function init() {
 
   // Set up observer for lazy loaded items
   observeWishlist();
+
+  startCacheAgeRefresh();
 
   // Also process on scroll (backup for lazy loading)
   let scrollTimeout;
