@@ -2,7 +2,7 @@
 
 This is the canonical roadmap for Cheapest Read. It replaces the `FIS-23` plan, which lived in a ticket tracker that is no longer in use. If another doc in this repo disagrees with this file, this file wins.
 
-Last updated: 2026-12-25.
+Last updated: 2026-12-26.
 
 ## Product
 
@@ -47,9 +47,9 @@ Open follow-up:
 ### C: Harden for daily use (in progress)
 
 - **`npm test` harness.** Done. It runs the headless Playwright happy path and the label render spec. (FIS-39)
-- **Retry with backoff on offer-fetch failures.** In review as [PR #23](https://github.com/jamesfishwick/amazon-used/pull/23), which is stacked on [PR #22](https://github.com/jamesfishwick/amazon-used/pull/22). Policy: 3 attempts, 500 ms base, 2x multiplier, 4000 ms cap. When retries run out, the book shows "Offer fetch failed" with a Retry button instead of quietly dropping out of the list. See the decision log for why it retries on tab-layer signals and not HTTP status codes. ([#28](https://github.com/jamesfishwick/amazon-used/issues/28))
+- **Retry with backoff on offer-fetch failures.** Done in [PR #23](https://github.com/jamesfishwick/amazon-used/pull/23). Policy: 3 attempts, 500 ms base, 2x multiplier, 4000 ms cap. A CAPTCHA page fails at once with no retry, and a page with no offers panel is a failure, never "no offers". When a fetch fails, the book shows "Offer fetch failed" with a Retry button instead of quietly dropping out of the list. See the decision log for why it retries on tab-layer signals and not HTTP status codes. ([#28](https://github.com/jamesfishwick/amazon-used/issues/28))
 - **Per-ASIN response caching.** Not started. Cache offer results per ASIN with a TTL so repeat scans hit Amazon less and are less likely to trip rate limits. No design yet; the TTL needs picking. ([#25](https://github.com/jamesfishwick/amazon-used/issues/25))
-- **Playwright security advisory.** `npm audit` reports one high-severity advisory: the Playwright browser installer doesn't verify SSL certificates. It's a dev dependency and never ships in the extension. Bump `playwright` to a patched version and confirm `npm audit` and `npm test` stay clean. ([#27](https://github.com/jamesfishwick/amazon-used/issues/27))
+- **Playwright security advisory.** Done in [PR #31](https://github.com/jamesfishwick/amazon-used/pull/31). `playwright` 1.66.1 clears the advisory and installs Chromium on the Ubuntu 26.04 CI runner, which 1.53.1 could not. ([#27](https://github.com/jamesfishwick/amazon-used/issues/27))
 
 ### D1: Dev-mode release (done)
 
@@ -77,10 +77,7 @@ A designed icon replaces the placeholder in a later release.
 
 | PR                                                          | What                                                                                              | Note                                                                               |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [#20](https://github.com/jamesfishwick/amazon-used/pull/20) | `HOWTO-CHEAPEST-COPY.md`: list every offer-type shape in the "View all N prices" table (FIS-75)   | Doc-only                                                                           |
 | [#21](https://github.com/jamesfishwick/amazon-used/pull/21) | `docs/SALVAGE-INVENTORY.md`: keep/rework/drop inventory for a server-side engine rewrite (FIS-12) | That rewrite was shelved (see decision log), so this is reference material at most |
-| [#22](https://github.com/jamesfishwick/amazon-used/pull/22) | Move the extension to `src/` and docs to `docs/` (FIS-11)                                         | Conflicts with any doc edits on `main`; #23 is stacked on it                       |
-| [#23](https://github.com/jamesfishwick/amazon-used/pull/23) | Retry with backoff (FIS-108)                                                                      | Merge #22 first, or re-point #23 at `main`                                         |
 
 ## Later, not scheduled
 
@@ -92,6 +89,7 @@ A designed icon replaces the placeholder in a later release.
 - **2026-04-19: Store listing.** Category is Shopping (not Productivity). Tone stays utilitarian. "Books only" stays in the short description. The privacy policy lives on GitHub Pages from this repo. Placeholder icons are fine for the first submission.
 - **2026-04-20: One product.** Ship the Chrome extension only. A server-side price engine with a web UI was considered and shelved. (FIS-103)
 - **2026-04-21: Retry design.** Keep the tab-based offer fetch and retry on what the tab layer can see: tab-create errors, `sendMessage` rejections, a 30-second timeout, `extractOffers` failing, and a new CAPTCHA check in `offers-content.js`. Amazon usually answers rate-limiting with an HTTP 200 CAPTCHA page, not a 429, so status codes would miss the real failure. A service-worker `fetch()` would hit an anti-bot surface nobody has tested. `chrome.webRequest` would widen permissions during store review. (FIS-108)
+- **2026-12-26: No retry on a CAPTCHA.** A CAPTCHA does not clear in the 500 ms and 1000 ms backoff window, and each retry opens another hidden tab while Amazon is already rate-limiting. The book fails at once with a Retry button for later. ([PR #23](https://github.com/jamesfishwick/amazon-used/pull/23))
 
 ## About the FIS-* ticket numbers
 

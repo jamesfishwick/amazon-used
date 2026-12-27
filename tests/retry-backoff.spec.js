@@ -1,0 +1,888 @@
+#!/usr/bin/env node
+// Headless coverage for FIS-108 — retry + exponential backoff on offer-page
+// failures. Two tiers share this file:
+//
+//   1. Unit tier: src/offer-retry.js in Node. Pins the backoff schedule, the
+//      retry-on-failure contract, and the log-on-failure-only rule.
+//   2. Integration tier: offer-retry.js + offers-content.js in a Playwright
+//      page. Stubs the first extract attempt to fail, runs the real fixture
+//      on the second, and asserts the ASIN still reaches the sorted results.
+//   3. Extract-failure tier: offers-content.js against pages with no offers
+//      root (CAPTCHA, sign-in, late CAPTCHA), on a fake clock so the 20s
+//      wait passes instantly. None of them may report success.
+//   4. Background tier: the real src/background.js in a Node vm with a fake
+//      chrome.tabs, one case per failure the tab layer can see.
+//   5. Content tier: src/content.js on the wishlist fixture. An exhausted
+//      fetch renders the failure box, and Retry re-runs the item.
+//
+// Exits 0 on pass, 1 on any assertion or runtime failure.
+
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { chromium } = require("playwright");
+
+const OfferRetry = require("../src/offer-retry.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const FIXTURES = path.join(__dirname, "fixtures");
+
+function staticServer() {
+  const server = http.createServer((req, res) => {
+    const rel = decodeURIComponent((req.url || "/").split("?")[0]);
+    const filePath = path.join(FIXTURES, rel.replace(/^\/+/, ""));
+    if (!filePath.startsWith(FIXTURES)) {
+      res.writeHead(403).end();
+      return;
+    }
+    fs.readFile(filePath, (err, buf) => {
+      if (err) {
+        res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(buf);
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve({ server, port: server.address().port });
+    });
+  });
+}
+
+function makeReporter() {
+  const failures = [];
+  return {
+    expect(label, cond, detail) {
+      if (cond) {
+        console.log(`  PASS  ${label}`);
+      } else {
+        console.log(`  FAIL  ${label}${detail ? ` (${detail})` : ""}`);
+        failures.push(label);
+      }
+    },
+    failures,
+  };
+}
+
+async function runUnitTier(reporter) {
+  console.log("Unit tier: offer-retry.js");
+
+  reporter.expect("backoff(1) === 500ms", OfferRetry.computeBackoffMs(1) === 500);
+  reporter.expect("backoff(2) === 1000ms", OfferRetry.computeBackoffMs(2) === 1000);
+  reporter.expect("backoff(3) === 2000ms", OfferRetry.computeBackoffMs(3) === 2000);
+  reporter.expect("backoff(4) === 4000ms (cap)", OfferRetry.computeBackoffMs(4) === 4000);
+  reporter.expect("backoff(10) stays at 4000ms", OfferRetry.computeBackoffMs(10) === 4000);
+
+  // Fail once, then succeed.
+  {
+    const sleeps = [];
+    const logs = [];
+    let attemptCount = 0;
+    const attemptFn = async () => {
+      attemptCount++;
+      if (attemptCount === 1) return { ok: false, reason: "simulated-timeout" };
+      return { ok: true, value: ["cheapest"] };
+    };
+    const result = await OfferRetry.retryWithBackoff(attemptFn, {
+      asin: "B0TEST0001",
+      debug: true,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      log: (line) => logs.push(line),
+    });
+
+    reporter.expect(
+      "succeeds on 2nd attempt with attempts === 2",
+      result.ok === true && result.attempts === 2 && result.value[0] === "cheapest",
+      JSON.stringify(result),
+    );
+    reporter.expect(
+      "one sleep of 500ms between attempts",
+      sleeps.length === 1 && sleeps[0] === 500,
+      JSON.stringify(sleeps),
+    );
+    reporter.expect(
+      "log fires only for failed attempt (count === 1)",
+      logs.length === 1,
+      `got ${logs.length}: ${JSON.stringify(logs)}`,
+    );
+    reporter.expect(
+      "log matches AC4 format: retry attempt 1/3 for <asin> — <reason>",
+      logs.length === 1 &&
+        /\[.+\] retry attempt 1\/3 for B0TEST0001 — simulated-timeout/.test(logs[0]),
+      logs[0],
+    );
+  }
+
+  // Always fails → exhaust.
+  {
+    const sleeps = [];
+    const logs = [];
+    const result = await OfferRetry.retryWithBackoff(
+      async () => ({ ok: false, reason: "always-fails" }),
+      {
+        asin: "B0TEST0002",
+        debug: true,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        log: (line) => logs.push(line),
+      },
+    );
+
+    reporter.expect(
+      "exhausts to { ok:false, attempts:3, reason:'always-fails' }",
+      result.ok === false && result.attempts === 3 && result.reason === "always-fails",
+      JSON.stringify(result),
+    );
+    reporter.expect(
+      "two sleeps total: 500ms then 1000ms",
+      sleeps.length === 2 && sleeps[0] === 500 && sleeps[1] === 1000,
+      JSON.stringify(sleeps),
+    );
+    reporter.expect("log fires once per failed attempt (3 total)", logs.length === 3);
+  }
+
+  // Debug off → no logs.
+  {
+    const logs = [];
+    await OfferRetry.retryWithBackoff(async () => ({ ok: false, reason: "x" }), {
+      asin: "B0TEST0003",
+      debug: false,
+      sleep: async () => {},
+      log: (line) => logs.push(line),
+    });
+    reporter.expect("debug: false suppresses logs", logs.length === 0, `got ${logs.length}`);
+  }
+
+  // Thrown error → normalized to a retryable failure.
+  {
+    const result = await OfferRetry.retryWithBackoff(
+      async () => {
+        throw new Error("boom");
+      },
+      { asin: "B0TEST0004", debug: false, sleep: async () => {} },
+    );
+    reporter.expect(
+      "thrown error surfaces as reason 'threw: boom'",
+      result.ok === false && result.reason === "threw: boom" && result.attempts === 3,
+      JSON.stringify(result),
+    );
+  }
+
+  // retryable: false → stop after the first attempt, no backoff sleep.
+  {
+    const sleeps = [];
+    let attemptCount = 0;
+    const result = await OfferRetry.retryWithBackoff(
+      async () => {
+        attemptCount++;
+        return { ok: false, reason: "extract-failed: robot-check", retryable: false };
+      },
+      {
+        asin: "B0TEST0005",
+        debug: false,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      },
+    );
+    reporter.expect(
+      "retryable:false stops at attempt 1 with no sleep",
+      result.ok === false &&
+        result.attempts === 1 &&
+        attemptCount === 1 &&
+        sleeps.length === 0 &&
+        result.reason === "extract-failed: robot-check",
+      JSON.stringify({ result, attemptCount, sleeps }),
+    );
+  }
+}
+
+async function runIntegrationTier(reporter) {
+  console.log("Integration tier: offer-retry + offers-content end-to-end");
+
+  const { server, port } = await staticServer();
+  const base = `http://127.0.0.1:${port}`;
+  const targetAsin = "0374157359";
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+
+    await page.addInitScript(() => {
+      window.__offersListener = null;
+      window.chrome = {
+        runtime: {
+          id: "test-harness",
+          onMessage: {
+            addListener: (cb) => {
+              window.__offersListener = cb;
+            },
+          },
+        },
+      };
+    });
+    await page.goto(`${base}/offers-${targetAsin}.html`, { waitUntil: "domcontentloaded" });
+    await page.addScriptTag({ path: path.join(ROOT, "src", "offers-content.js") });
+    await page.addScriptTag({ path: path.join(ROOT, "src", "offer-retry.js") });
+
+    const retryFixtureLoaded = await page.evaluate(
+      () => typeof window.OfferRetry?.retryWithBackoff === "function",
+    );
+    reporter.expect("OfferRetry global published by offer-retry.js", retryFixtureLoaded);
+
+    const outcome = await page.evaluate(async (asin) => {
+      const captured = [];
+      let attemptCount = 0;
+      const attemptFn = () =>
+        new Promise((resolve) => {
+          attemptCount++;
+          if (attemptCount === 1) {
+            // First attempt: simulate a transient tab-layer failure. The retry
+            // loop should log and retry after a (stubbed) 500ms backoff.
+            resolve({ ok: false, reason: "simulated" });
+            return;
+          }
+          // Second attempt: real extractOffers flow against the fixture.
+          window.__offersListener(
+            { action: "extractOffers", productType: "book", currentFormat: null },
+            null,
+            (response) => {
+              if (response?.success) {
+                resolve({ ok: true, value: response.offers || [] });
+              } else {
+                resolve({ ok: false, reason: response?.reason || "unknown" });
+              }
+            },
+          );
+        });
+
+      const result = await window.OfferRetry.retryWithBackoff(attemptFn, {
+        asin,
+        debug: true,
+        sleep: async () => {},
+        log: (line) => captured.push(line),
+      });
+      return { result, captured, attemptCount };
+    }, targetAsin);
+
+    reporter.expect(
+      "integration retry result.ok === true",
+      outcome.result.ok === true,
+      JSON.stringify(outcome.result),
+    );
+    reporter.expect(
+      "integration attempts === 2 (one retry)",
+      outcome.result.attempts === 2 && outcome.attemptCount === 2,
+      `result.attempts=${outcome.result.attempts} attemptCount=${outcome.attemptCount}`,
+    );
+
+    const offers = outcome.result.value || [];
+    reporter.expect("integration offers count >= 1", offers.length >= 1, `got ${offers.length}`);
+    reporter.expect(
+      "integration offers sorted ascending by totalPrice",
+      offers.every((o, i) => i === 0 || offers[i - 1].totalPrice <= o.totalPrice),
+    );
+
+    const cheapest = offers[0];
+    reporter.expect(
+      "integration cheapest price === $6.46 (matches happy-path)",
+      !!cheapest && Math.abs(cheapest.price - 6.46) < 0.01,
+      cheapest && `got $${cheapest.price}`,
+    );
+    reporter.expect(
+      "captured log contains AC4-formatted retry line with simulated reason",
+      outcome.captured.some((line) =>
+        /\[.+\] retry attempt 1\/3 for 0374157359 — simulated/.test(line),
+      ),
+      JSON.stringify(outcome.captured),
+    );
+    reporter.expect(
+      "only the failing attempt is logged (no log on success)",
+      outcome.captured.length === 1,
+      `got ${outcome.captured.length}`,
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+// Run offers-content.js's extractOffers on one fixture. The page clock is
+// faked, so the 20s offers-root wait is crossed with runFor, not waited out.
+// A small stepMs bounds how much page time the result was allowed to take.
+async function extractOn(ctx, base, fixture, { stepMs = 21000, steps = 5 } = {}) {
+  const page = await ctx.newPage();
+  try {
+    await page.clock.install();
+    await page.addInitScript(() => {
+      window.chrome = {
+        runtime: {
+          id: "test-harness",
+          onMessage: {
+            addListener: (cb) => {
+              window.__offersListener = cb;
+            },
+          },
+        },
+      };
+    });
+    await page.goto(`${base}/${fixture}`, { waitUntil: "domcontentloaded" });
+    await page.addScriptTag({ path: path.join(ROOT, "src", "offers-content.js") });
+    await page.evaluate(() => {
+      window.__extractResult = null;
+      window.__offersListener({ action: "extractOffers" }, null, (response) => {
+        window.__extractResult = response;
+      });
+    });
+    for (let i = 0; i < steps; i++) {
+      const result = await page.evaluate(() => window.__extractResult);
+      if (result) return result;
+      await page.clock.runFor(stepMs);
+    }
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
+async function runExtractFailureTier(reporter) {
+  console.log("Extract-failure tier: no offers root never reports success");
+
+  const { server, port } = await staticServer();
+  const base = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext();
+
+    const captcha = await extractOn(ctx, base, "robot-check.html");
+    reporter.expect(
+      "CAPTCHA page -> { success:false, reason:'robot-check' }",
+      captcha?.success === false && captcha.reason === "robot-check",
+      JSON.stringify(captcha),
+    );
+
+    const noRoot = await extractOn(ctx, base, "offers-no-root.html");
+    reporter.expect(
+      "page with no offers root -> { success:false, reason:'offers-root-missing' }",
+      noRoot?.success === false && noRoot.reason === "offers-root-missing",
+      JSON.stringify(noRoot),
+    );
+
+    const empty = await extractOn(ctx, base, "offers-empty-root.html");
+    reporter.expect(
+      "offers root with no offers by the timeout -> reason 'offers-empty-after-timeout'",
+      empty?.success === false && empty.reason === "offers-empty-after-timeout",
+      JSON.stringify(empty),
+    );
+
+    // Injected at 5s. Eight 1s steps end well before the 20s wait would.
+    const late = await extractOn(ctx, base, "offers-captcha-late.html", {
+      stepMs: 1000,
+      steps: 8,
+    });
+    reporter.expect(
+      "CAPTCHA injected after load -> 'robot-check' without waiting out the 20s",
+      late?.success === false && late.reason === "robot-check",
+      JSON.stringify(late),
+    );
+
+    const unparsed = await extractOn(ctx, base, "offers-unparsed.html");
+    reporter.expect(
+      "offer containers whose prices don't parse -> reason 'offers-unparsed'",
+      unparsed?.success === false && unparsed.reason === "offers-unparsed",
+      JSON.stringify(unparsed),
+    );
+
+    const noSellers = await extractOn(ctx, base, "offers-no-sellers.html");
+    reporter.expect(
+      "Amazon's 'no other sellers' page -> { success:true, offers:[] }",
+      noSellers?.success === true &&
+        Array.isArray(noSellers.offers) &&
+        noSellers.offers.length === 0,
+      JSON.stringify(noSellers),
+    );
+
+    const pinned = await extractOn(ctx, base, "offers-no-sellers-pinned.html");
+    reporter.expect(
+      "'no other sellers' beside a pinned offer -> the pinned offer is returned",
+      pinned?.success === true && pinned.offers.length === 1 && pinned.offers[0].price === 19.99,
+      JSON.stringify(pinned),
+    );
+
+    const digital = await extractOn(ctx, base, "offers-all-digital.html");
+    reporter.expect(
+      "panel of only digital editions -> reason 'offers-all-digital', not a silent zero",
+      digital?.success === false && digital.reason === "offers-all-digital",
+      JSON.stringify(digital),
+    );
+
+    const digitalSmall = await extractOn(ctx, base, "offers-all-digital-small.html");
+    reporter.expect(
+      "small digital-only panel that times out -> still 'offers-all-digital'",
+      digitalSmall?.success === false && digitalSmall.reason === "offers-all-digital",
+      JSON.stringify(digitalSmall),
+    );
+
+    const unreadablePinned = await extractOn(ctx, base, "offers-no-sellers-unreadable-pinned.html");
+    reporter.expect(
+      "'no other sellers' beside an unreadable pinned offer -> reason 'offers-unparsed'",
+      unreadablePinned?.success === false && unreadablePinned.reason === "offers-unparsed",
+      JSON.stringify(unreadablePinned),
+    );
+
+    const panelEmpty = await extractOn(ctx, base, "offers-panel-empty.html");
+    reporter.expect(
+      "panel shell with an empty offer list -> retryable reason 'offers-panel-empty'",
+      panelEmpty?.success === false && panelEmpty.reason === "offers-panel-empty",
+      JSON.stringify(panelEmpty),
+    );
+
+    const real = await extractOn(ctx, base, "offers-0374157359.html");
+    reporter.expect(
+      "real offers fixture still succeeds with offers",
+      real?.success === true && real.offers.length >= 1,
+      JSON.stringify(real && { success: real.success, n: real.offers?.length }),
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+// Load the real background.js into a Node vm. `scenario` drives the fake
+// chrome.tabs. Timers are scaled 1000x down so the 30s tab timeout and the
+// backoff sleeps take milliseconds, in the same order. Scenario delays
+// (loadMs, and any wait inside reply) are in those scaled milliseconds.
+function loadBackground(scenario) {
+  const created = [];
+  const removed = [];
+  const sent = [];
+  const updatedListeners = new Set();
+  let nextTabId = 1;
+  let onMessage = null;
+
+  const chrome = {
+    tabs: {
+      create: async (opts) => {
+        created.push(opts);
+        if (scenario.createFails) throw new Error("No current window");
+        const tab = { id: nextTabId++ };
+        // Chrome fires onUpdated for every tab, and fires loading first.
+        const emit = (id, info) => {
+          for (const listener of [...updatedListeners]) listener(id, info);
+        };
+        setTimeout(() => {
+          emit(tab.id, { status: "loading" });
+          emit(tab.id + 1000, { status: "complete" });
+        }, 0);
+        if (!scenario.neverLoads) {
+          setTimeout(() => {
+            emit(tab.id, { status: "complete" });
+            // A redirect or late frame can complete the same tab twice.
+            emit(tab.id, { status: "complete" });
+          }, scenario.loadMs || 1);
+        }
+        return tab;
+      },
+      remove: async (id) => {
+        removed.push(id);
+      },
+      onUpdated: {
+        addListener: (l) => updatedListeners.add(l),
+        removeListener: (l) => updatedListeners.delete(l),
+      },
+      sendMessage: async (tabId, msg) => {
+        sent.push(tabId);
+        return scenario.reply(tabId, msg);
+      },
+    },
+    runtime: {
+      onMessage: {
+        addListener: (cb) => {
+          onMessage = cb;
+        },
+      },
+      sendMessage: () => {},
+    },
+  };
+
+  const sandbox = {
+    chrome,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout: (fn, ms) => setTimeout(fn, Math.ceil((ms || 0) / 1000)),
+    clearTimeout,
+  };
+  sandbox.self = sandbox;
+  const context = vm.createContext(sandbox);
+  sandbox.importScripts = (name) => {
+    const file = path.join(ROOT, "src", name);
+    vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
+  };
+  const bgFile = path.join(ROOT, "src", "background.js");
+  vm.runInContext(fs.readFileSync(bgFile, "utf8"), context, { filename: bgFile });
+
+  const fetchPrices = (asin) =>
+    new Promise((resolve) => {
+      onMessage({ action: "fetchPrices", asin, productType: "book" }, null, resolve);
+    });
+  const read = (name) => vm.runInContext(name, context);
+  return { fetchPrices, created, removed, sent, updatedListeners, read };
+}
+
+async function runBackgroundTier(reporter) {
+  console.log("Background tier: real background.js, fake chrome.tabs");
+
+  const cases = [
+    {
+      label: "tab-create rejection",
+      scenario: { createFails: true },
+      reasonPrefix: "tab-create-failed:",
+      attempts: 3,
+      tabs: 0,
+    },
+    {
+      label: "sendMessage rejection",
+      scenario: {
+        reply: async () => {
+          throw new Error("Could not establish connection");
+        },
+      },
+      reasonPrefix: "message-error:",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "tab never finishes loading (30s timeout)",
+      scenario: { neverLoads: true },
+      reasonPrefix: "timeout: page load",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "extract reports success:false",
+      scenario: { reply: async () => ({ success: false, reason: "offers-root-missing" }) },
+      reasonPrefix: "extract-failed: offers-root-missing",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "robot-check is not retried",
+      scenario: { reply: async () => ({ success: false, reason: "robot-check" }) },
+      reasonPrefix: "extract-failed: robot-check",
+      attempts: 1,
+      tabs: 1,
+    },
+    {
+      label: "unreadable price markup is not retried",
+      scenario: { reply: async () => ({ success: false, reason: "offers-unparsed" }) },
+      reasonPrefix: "extract-failed: offers-unparsed",
+      attempts: 1,
+      tabs: 1,
+    },
+    {
+      label: "digital-only panel is not retried",
+      scenario: { reply: async () => ({ success: false, reason: "offers-all-digital" }) },
+      reasonPrefix: "extract-failed: offers-all-digital",
+      attempts: 1,
+      tabs: 1,
+    },
+    {
+      label: "empty offer list is retried",
+      scenario: { reply: async () => ({ success: false, reason: "offers-panel-empty" }) },
+      reasonPrefix: "extract-failed: offers-panel-empty",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "reply with no offers array",
+      scenario: { reply: async () => ({ success: true }) },
+      reasonPrefix: "message-error: malformed response",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      label: "content script never answers after load",
+      scenario: { reply: () => new Promise(() => {}) },
+      reasonPrefix: "timeout: extract",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      // 12s load + 3s settle + 18s content wait = 33s, past the old single 30s budget.
+      label: "slow load, then a late CAPTCHA verdict",
+      scenario: {
+        loadMs: 12,
+        reply: () =>
+          new Promise((r) => setTimeout(() => r({ success: false, reason: "robot-check" }), 18)),
+      },
+      reasonPrefix: "extract-failed: robot-check",
+      attempts: 1,
+      tabs: 1,
+    },
+  ];
+
+  for (const c of cases) {
+    const bg = loadBackground(c.scenario);
+    const res = await bg.fetchPrices("B0BGTEST01");
+    reporter.expect(
+      `${c.label} -> success:false, reason '${c.reasonPrefix}...', attempts ${c.attempts}`,
+      res?.success === false &&
+        typeof res.reason === "string" &&
+        res.reason.startsWith(c.reasonPrefix) &&
+        res.attempts === c.attempts,
+      JSON.stringify(res),
+    );
+    reporter.expect(
+      `${c.label} -> ${c.attempts} tab(s) opened, ${c.tabs} closed`,
+      bg.created.length === c.attempts && bg.removed.length === c.tabs,
+      `created=${bg.created.length} removed=${bg.removed.length}`,
+    );
+    const loads = c.scenario.createFails || c.scenario.neverLoads ? 0 : c.attempts;
+    reporter.expect(
+      `${c.label} -> ${loads} extractOffers message(s), only to our own tabs, no listeners left`,
+      bg.sent.length === loads &&
+        bg.sent.every((id) => id < 1000) &&
+        bg.updatedListeners.size === 0,
+      `sent=${JSON.stringify(bg.sent)} listeners=${bg.updatedListeners.size}`,
+    );
+  }
+
+  {
+    // The two files can't share a constant, so pin the relation here.
+    const bg = loadBackground({ reply: async () => ({ success: true, offers: [] }) });
+    const src = fs.readFileSync(path.join(ROOT, "src", "offers-content.js"), "utf8");
+    const waitMs = Number(src.match(/const OFFERS_WAIT_MS = (\d+);/)?.[1]);
+    reporter.expect(
+      "background extract budget outlasts the settle plus the content script's wait",
+      waitMs > 0 && bg.read("EXTRACT_TIMEOUT_MS") > bg.read("POST_LOAD_SETTLE_MS") + waitMs + 1000,
+      `extract=${bg.read("EXTRACT_TIMEOUT_MS")} settle=${bg.read("POST_LOAD_SETTLE_MS")} wait=${waitMs}`,
+    );
+  }
+
+  {
+    const bg = loadBackground({ reply: async () => ({ success: true, offers: [] }) });
+    const res = await bg.fetchPrices("B0BGTEST02");
+    reporter.expect(
+      "real no-sellers page -> success with [] on attempt 1, no retry",
+      res?.success === true &&
+        Array.isArray(res.prices) &&
+        res.prices.length === 0 &&
+        res.attempts === 1 &&
+        bg.created.length === 1,
+      JSON.stringify(res),
+    );
+  }
+
+  {
+    let calls = 0;
+    const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+    const bg = loadBackground({
+      reply: async () => {
+        calls++;
+        return calls === 1
+          ? { success: false, reason: "offers-empty-after-timeout" }
+          : { success: true, offers: [offer] };
+      },
+    });
+    const res = await bg.fetchPrices("B0BGTEST03");
+    reporter.expect(
+      "one failed extract then success -> offers returned on attempt 2",
+      res?.success === true && res.attempts === 2 && res.prices[0]?.price === 4.5,
+      JSON.stringify(res),
+    );
+    reporter.expect(
+      "each attempt closes its own tab",
+      bg.created.length === 2 && bg.removed.length === 2 && bg.removed[0] !== bg.removed[1],
+      `created=${bg.created.length} removed=${JSON.stringify(bg.removed)}`,
+    );
+  }
+}
+
+async function runContentTier(reporter) {
+  console.log("Content tier: failure box and Retry in content.js");
+
+  const { server, port } = await staticServer();
+  const base = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      window.__fetchCalls = 0;
+      window.__nextResponses = [];
+      window.chrome = {
+        runtime: {
+          id: "test-harness",
+          onMessage: { addListener: () => {} },
+          sendMessage: async () => {
+            window.__fetchCalls++;
+            return window.__nextResponses.shift();
+          },
+        },
+      };
+    });
+    await page.goto(`${base}/wishlist.html`, { waitUntil: "domcontentloaded" });
+    await page.addScriptTag({ path: path.join(ROOT, "src", "content.js") });
+
+    const hostile = '<img src="x" id="injected">';
+    const failed = await page.evaluate(async (reason) => {
+      window.__nextResponses.push({ success: false, reason, attempts: 3 });
+      const item = findWishlistItems()[0];
+      await processWishlistItem(item);
+      const box = item.querySelector(".amz-price-checker-failure");
+      return {
+        hasBox: !!box,
+        reasonText: box?.querySelector(".amz-price-checker-failure-reason")?.textContent || "",
+        injected: !!document.getElementById("injected"),
+        hasRetry: !!box?.querySelector(".amz-price-checker-retry"),
+      };
+    }, hostile);
+    reporter.expect(
+      "exhausted fetch renders the failure box with a Retry button",
+      failed.hasBox && failed.hasRetry,
+      JSON.stringify(failed),
+    );
+    const captcha = await page.evaluate(async () => {
+      window.__nextResponses.push({
+        success: false,
+        reason: "extract-failed: robot-check",
+        attempts: 1,
+      });
+      const item = findWishlistItems()[1];
+      await processWishlistItem(item);
+      const hint = item.querySelector(".amz-price-checker-failure-hint")?.textContent || "";
+      // Leave the item unprocessed for the cases below.
+      item.querySelector(".amz-price-checker-display")?.remove();
+      processedASINs.delete(extractASIN(item));
+      return hint;
+    });
+    const hints = await page.evaluate(() => ({
+      unreachable: failureHint("message-error: Could not establish connection"),
+      digital: failureHint("extract-failed: offers-all-digital"),
+      malformed: failureHint("message-error: malformed response"),
+      empty: failureHint("extract-failed: offers-panel-empty"),
+    }));
+    reporter.expect(
+      "a connection failure blames the extension link, not Amazon's page",
+      hints.unreachable.includes("could not reach") &&
+        hints.digital.includes("digital editions") &&
+        hints.malformed.includes("Reload this page") &&
+        !hints.malformed.includes("could not reach") &&
+        hints.empty.includes("still empty"),
+      JSON.stringify(hints),
+    );
+    reporter.expect(
+      "a CAPTCHA failure tells the user to solve it before pressing Retry",
+      captcha.includes("CAPTCHA") && captcha.includes("then press Retry"),
+      JSON.stringify(captcha),
+    );
+    reporter.expect(
+      "failure reason is shown as text, not parsed as markup",
+      failed.reasonText.includes(hostile) && !failed.injected,
+      JSON.stringify(failed),
+    );
+
+    const retried = await page.evaluate(async () => {
+      const callsBefore = window.__fetchCalls;
+      window.__nextResponses.push({
+        success: true,
+        prices: [{ type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 }],
+        attempts: 1,
+      });
+      const item = findWishlistItems()[0];
+      item.querySelector(".amz-price-checker-retry").click();
+      // The failure box is replaced by the loading box first, then the price.
+      const rendered = () =>
+        item.querySelector(".amz-price-checker-display")?.textContent.includes("$4.50");
+      for (let i = 0; i < 100 && !rendered(); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const display = item.querySelector(".amz-price-checker-display");
+      return {
+        failureGone: !item.querySelector(".amz-price-checker-failure"),
+        text: display?.textContent || "",
+        newCalls: window.__fetchCalls - callsBefore,
+      };
+    });
+    reporter.expect(
+      "Retry re-fetches and replaces the failure box with the price",
+      retried.failureGone && retried.text.includes("$4.50") && retried.newCalls === 1,
+      JSON.stringify(retried),
+    );
+
+    const stuck = await page.evaluate(async () => {
+      window.__nextResponses.push({ success: false, reason: "timeout", attempts: 3 });
+      const item = findWishlistItems()[1];
+      await processWishlistItem(item);
+      // The extension reloads while the failure box is up.
+      window.chrome.runtime.id = undefined;
+      const callsBefore = window.__fetchCalls;
+      const button = item.querySelector(".amz-price-checker-retry");
+      button.click();
+      await new Promise((r) => setTimeout(r, 50));
+      return {
+        disabled: button.disabled,
+        label: button.textContent,
+        newCalls: window.__fetchCalls - callsBefore,
+      };
+    });
+    reporter.expect(
+      "Retry with a dead extension context re-enables the button without fetching",
+      stuck.disabled === false && stuck.label === "Retry" && stuck.newCalls === 0,
+      JSON.stringify(stuck),
+    );
+
+    const midFetch = await page.evaluate(async () => {
+      window.chrome.runtime.id = "test-harness";
+      // The extension dies while the background fetch is in flight.
+      window.__nextResponses.push({ success: false, reason: "timeout", attempts: 3 });
+      const original = window.chrome.runtime.sendMessage;
+      window.chrome.runtime.sendMessage = async (msg) => {
+        const res = await original(msg);
+        window.chrome.runtime.id = undefined;
+        return res;
+      };
+      const item = findWishlistItems()[1];
+      processedASINs.delete(extractASIN(item));
+      await processWishlistItem(item);
+      window.chrome.runtime.sendMessage = original;
+      return {
+        spinner: !!item.querySelector(".amz-price-checker-display"),
+        reloadNotice: !!document.querySelector(".extension-reloaded-message"),
+      };
+    });
+    reporter.expect(
+      "extension dying mid-fetch clears the spinner and shows the reload notice",
+      !midFetch.spinner && midFetch.reloadNotice,
+      JSON.stringify(midFetch),
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+async function run() {
+  const reporter = makeReporter();
+  await runUnitTier(reporter);
+  await runIntegrationTier(reporter);
+  await runExtractFailureTier(reporter);
+  await runBackgroundTier(reporter);
+  await runContentTier(reporter);
+  if (reporter.failures.length) {
+    console.log(`\nFAIL: ${reporter.failures.length} assertion(s) failed`);
+    process.exit(1);
+  }
+  console.log("\nPASS: all assertions passed");
+}
+
+run().catch((err) => {
+  console.error("ERROR:", err?.stack ? err.stack : err);
+  process.exit(1);
+});

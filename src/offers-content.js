@@ -7,6 +7,8 @@
   "use strict";
 
   const DEBUG_MODE = true;
+  // background.js sizes its post-load timer from this. Change both together.
+  const OFFERS_WAIT_MS = 20000;
 
   // Books-only filter: exclude digital formats detectable from container text.
   function isDigitalContext(text) {
@@ -37,7 +39,13 @@
           null;
 
         if (!div) {
-          if (Date.now() - start > 20000) {
+          // A CAPTCHA can replace the page after load. Stop at once instead of
+          // spending the whole wait, so it never loses the background timer.
+          if (detectRobotCheck()) {
+            resolve({ noSellers: false, div: null, robotCheck: true });
+            return;
+          }
+          if (Date.now() - start > OFFERS_WAIT_MS) {
             if (DEBUG_MODE) console.log("timeout waiting for offers root");
             resolve({ noSellers: false, div: null, timeout: true });
             return;
@@ -65,7 +73,7 @@
           return;
         }
 
-        if (Date.now() - start > 20000) {
+        if (Date.now() - start > OFFERS_WAIT_MS) {
           resolve({ noSellers: false, div, timeout: true });
           return;
         }
@@ -79,6 +87,15 @@
   // Sub-component IDs that share the "aod-offer-" prefix but are NOT offer roots.
   const SUBCOMPONENT_ID =
     /^aod-(pinned-)?offer-(heading|soldBy|shipsFrom|price|seller-rating|added-to-cart|updated-cart|not-added-to-cart|view-cart|promotion|qty-|upsell|list|main-content-show-more|main-content-show-less|additional-content|show-more-link|show-less-link)/;
+
+  // Outermost offer roots, before any price filter. Comparing this count with
+  // the parsed containers tells "an offer we can't read" from "no offer".
+  function countOfferCandidates(root) {
+    const els = [
+      ...root.querySelectorAll('[id="aod-offer"], [id="aod-pinned-offer"], [id^="aod-offer-"]'),
+    ].filter((el) => !SUBCOMPONENT_ID.test(el.id));
+    return els.filter((el) => !els.some((other) => other !== el && other.contains(el))).length;
+  }
 
   function getOfferContainers(root) {
     const candidates = root.querySelectorAll(
@@ -236,10 +253,17 @@
     return Array.from(seen.values());
   }
 
-  function parseOffersFromDiv(root) {
+  // `stats`, when given, records why containers yielded no offer, so the
+  // caller can tell a panel of only digital editions from unreadable markup.
+  function parseOffersFromDiv(root, stats = {}) {
+    stats.candidates = 0;
+    stats.containers = 0;
+    stats.digital = 0;
     if (!root) return [];
 
+    stats.candidates = countOfferCandidates(root);
     const containers = getOfferContainers(root);
+    stats.containers = containers.length;
     if (DEBUG_MODE) {
       console.log(`Parsing ${containers.length} offer containers`);
     }
@@ -248,6 +272,7 @@
     for (const container of containers) {
       const offer = extractOfferFrom(container);
       if (offer) raw.push(offer);
+      else if (isDigitalContext(container.innerText || container.textContent)) stats.digital++;
     }
 
     const unique = dedupeOffers(raw);
@@ -266,33 +291,72 @@
     return unique;
   }
 
+  // Amazon serves a CAPTCHA page (HTTP 200, not 429) when it rate-limits a
+  // scrape-like fetch. This matches two known CAPTCHA signatures. Any other
+  // page that hides the offers root still fails, as offers-root-missing.
+  function detectRobotCheck() {
+    const bodyText = document.body?.innerText || "";
+    if (bodyText.includes("Enter the characters you see below")) return true;
+    if (document.querySelector('form[action*="validateCaptcha"]')) return true;
+    return false;
+  }
+
+  // Zero offers is a success only on Amazon's own "no other sellers" page with
+  // no offer element beside it. Every other empty outcome fails with a reason,
+  // because an empty success renders as "no offers" with no error.
   async function extractOffers() {
     try {
-      const result = await waitForOffersToLoad();
-      if (result.noSellers) return [];
-      if (result.timeout && DEBUG_MODE) {
-        console.log("TIMEOUT - parsing whatever is rendered");
+      if (detectRobotCheck()) {
+        if (DEBUG_MODE) console.log("ROBOT CHECK page detected");
+        return { success: false, reason: "robot-check" };
       }
-      return parseOffersFromDiv(result.div);
+      const result = await waitForOffersToLoad();
+      if (!result.div) {
+        const reason =
+          result.robotCheck || detectRobotCheck() ? "robot-check" : "offers-root-missing";
+        if (DEBUG_MODE) console.log(`NO OFFERS ROOT: ${reason}`);
+        return { success: false, reason };
+      }
+      // "No *other* sellers" can sit beside a pinned offer, so parse either way.
+      const stats = {};
+      const offers = parseOffersFromDiv(result.div, stats);
+      if (offers.length === 0) {
+        if (result.noSellers && stats.candidates === 0) return { success: true, offers: [] };
+        // The digital test reads the whole offer, seller notes included, so
+        // an all-digital panel is reported rather than shown as a real zero.
+        // It goes first because a small panel also times out, and a timeout
+        // is retried while a digital-only panel never changes.
+        let reason = "offers-unparsed";
+        if (
+          stats.candidates > 0 &&
+          stats.containers === stats.candidates &&
+          stats.digital === stats.containers
+        ) {
+          reason = "offers-all-digital";
+        } else if (result.timeout) reason = "offers-empty-after-timeout";
+        else if (stats.candidates === 0) reason = "offers-panel-empty";
+        if (DEBUG_MODE) console.log(`EMPTY PARSE: ${reason}`);
+        return { success: false, reason };
+      }
+      return { success: true, offers };
     } catch (error) {
-      console.error("Error extracting offers:", error);
-      return [];
+      return { success: false, reason: `threw: ${error.message}` };
     }
   }
 
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     if (request.action === "extractOffers") {
       extractOffers()
-        .then((offers) => {
+        .then((result) => {
           try {
-            sendResponse({ success: true, offers });
+            sendResponse(result);
           } catch (e) {
             console.warn(`Could not send response: ${e.message}`);
           }
         })
         .catch((error) => {
           try {
-            sendResponse({ success: false, error: error.message });
+            sendResponse({ success: false, reason: `threw: ${error.message}` });
           } catch (e) {
             console.warn(`Could not send error response: ${e.message}`);
           }

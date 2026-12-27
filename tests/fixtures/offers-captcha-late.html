@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Amazon.com</title></head>
+  <body>
+    <div id="placeholder">Loading...</div>
+    <!-- The CAPTCHA form arrives after load, so it is missed by the check
+         that runs before the offers wait. -->
+    <script>
+      setTimeout(() => {
+        const form = document.createElement("form");
+        form.action = "/errors/validateCaptcha";
+        document.body.appendChild(form);
+      }, 5000);
+    </script>
+  </body>
+</html>
