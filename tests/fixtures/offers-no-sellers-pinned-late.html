@@ -3,7 +3,7 @@
   <head><meta charset="utf-8"><title>Amazon.com</title></head>
   <body>
     <!-- The "no other sellers" message renders first and Amazon's pinned
-         offer arrives a second later. -->
+         offer arrives 1.6s later, inside the 2s grace but past 1s. -->
     <div id="all-offers-display">
       <div id="aod-message-component">Currently, there are no other sellers you can buy from on this page.</div>
     </div>
@@ -16,7 +16,7 @@
           '<span class="a-price"><span class="a-offscreen">$19.99</span><span aria-hidden="true">$19.99</span></span>' +
           '<div id="aod-offer-soldBy">Ships from and sold by Amazon.com</div>';
         document.getElementById("all-offers-display").prepend(pinned);
-      }, 1000);
+      }, 1600);
     </script>
   </body>
 </html>

@@ -430,7 +430,7 @@ async function runExtractFailureTier(reporter) {
     );
 
     // The message alone waits out the grace period, so 500ms steps let the
-    // pinned offer land at 1s before the grace ends at 2s.
+    // pinned offer land at 1.6s, after a 1s grace would have ended.
     const latePinned = await extractOn(ctx, base, "offers-no-sellers-pinned-late.html", {
       stepMs: 500,
       steps: 10,
@@ -441,6 +441,46 @@ async function runExtractFailureTier(reporter) {
         latePinned.offers.length === 1 &&
         latePinned.offers[0].price === 19.99,
       JSON.stringify(latePinned),
+    );
+
+    const noSellersFast = await extractOn(ctx, base, "offers-no-sellers.html", {
+      stepMs: 500,
+      steps: 7,
+    });
+    reporter.expect(
+      "'no other sellers' alone -> empty success once the 2s grace ends, well before the timeout",
+      noSellersFast?.success === true && noSellersFast.offers.length === 0,
+      JSON.stringify(noSellersFast),
+    );
+
+    const noSellersLate = await extractOn(ctx, base, "offers-no-sellers-late.html", {
+      stepMs: 1000,
+      steps: 22,
+    });
+    reporter.expect(
+      "'no other sellers' first seen inside the last 2s -> retryable failure, not an empty success",
+      noSellersLate?.success === false && noSellersLate.reason === "offers-empty-after-timeout",
+      JSON.stringify(noSellersLate),
+    );
+
+    const realFast = await extractOn(ctx, base, "offers-0374157359.html", {
+      stepMs: 500,
+      steps: 2,
+    });
+    reporter.expect(
+      "large panel with offers -> resolves within 1s instead of waiting for the timeout",
+      realFast?.success === true && realFast.offers.length > 0,
+      JSON.stringify(realFast?.success),
+    );
+
+    const streaming = await extractOn(ctx, base, "offers-streaming.html", {
+      stepMs: 500,
+      steps: 10,
+    });
+    reporter.expect(
+      "small first render -> waits for the streamed offers instead of reading one",
+      streaming?.success === true && streaming.offers.length === 7,
+      JSON.stringify(streaming?.offers?.length),
     );
 
     const unreadablePinned = await extractOn(ctx, base, "offers-no-sellers-unreadable-pinned.html");

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Amazon.com</title></head>
+  <body>
+    <!-- The panel stays empty until the "no other sellers" message renders
+         19s in, too close to the 20s deadline for its grace to finish. -->
+    <div id="all-offers-display"></div>
+    <script>
+      setTimeout(() => {
+        const msg = document.createElement("div");
+        msg.id = "aod-message-component";
+        msg.textContent = "Currently, there are no other sellers you can buy from on this page.";
+        document.getElementById("all-offers-display").appendChild(msg);
+      }, 19000);
+    </script>
+  </body>
+</html>

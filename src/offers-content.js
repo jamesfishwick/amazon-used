@@ -79,8 +79,10 @@
           }
         }
 
+        // A message still inside its grace period at the deadline is
+        // unconfirmed, so it fails (and retries) instead of reporting zero.
         if (Date.now() - start > OFFERS_WAIT_MS) {
-          resolve({ noSellers, div, timeout: true });
+          resolve({ noSellers: false, div, timeout: true });
           return;
         }
         setTimeout(checkDiv, 500);
