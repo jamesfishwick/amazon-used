@@ -139,11 +139,11 @@ function isFreshEntry(entry, now) {
 }
 
 // A storage error is a cache miss, never a failed fetch.
-async function readCachedOffers(key) {
+async function readCachedEntry(key) {
   try {
     const { [key]: entry } = await chrome.storage.local.get(key);
     if (entry === undefined) return null;
-    if (isFreshEntry(entry, Date.now())) return entry.offers;
+    if (isFreshEntry(entry, Date.now())) return entry;
     await chrome.storage.local.remove(key);
   } catch (error) {
     console.warn(`BACKGROUND: offer cache read failed for ${key}: ${error.message}`);
@@ -190,10 +190,16 @@ async function fetchAllPrices(
 ) {
   const cacheKey = offerCacheKey(asin);
   if (!fresh) {
-    const cached = await readCachedOffers(cacheKey);
+    const cached = await readCachedEntry(cacheKey);
     if (cached) {
-      if (DEBUG_MODE) console.log(`CACHED OFFERS for ${asin}: ${cached.length} offers`);
-      return { ok: true, value: cached, attempts: 0, cached: true };
+      if (DEBUG_MODE) console.log(`CACHED OFFERS for ${asin}: ${cached.offers.length} offers`);
+      return {
+        ok: true,
+        value: cached.offers,
+        attempts: 0,
+        cached: true,
+        fetchedAt: cached.fetchedAt,
+      };
     }
   }
 
@@ -235,6 +241,8 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
               prices: result.value,
               attempts: result.attempts,
               cached: result.cached === true,
+              // The content script shows a cached row's age from this.
+              ...(result.cached === true && { fetchedAt: result.fetchedAt }),
             });
           } else {
             sendResponse({ success: false, reason: result.reason, attempts: result.attempts });

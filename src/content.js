@@ -99,7 +99,15 @@ async function fetchAllPrices(
           `Background returned ${response.prices.length} prices for ${asin} in ${response.attempts} attempt(s)`,
         );
       }
-      return { ok: true, prices: response.prices, attempts: response.attempts };
+      return {
+        ok: true,
+        prices: response.prices,
+        attempts: response.attempts,
+        cachedAt:
+          response.cached === true && typeof response.fetchedAt === "number"
+            ? response.fetchedAt
+            : null,
+      };
     }
     if (DEBUG_MODE) {
       console.warn(
@@ -159,7 +167,18 @@ function showExtensionReloadedMessage() {
   }, 10000);
 }
 
-// Function to display price info on wishlist item
+// How long ago a cached result was fetched, as "under a minute", "45m" or
+// "3h". A time ahead of now counts as just fetched.
+function formatCacheAge(fetchedAt, now = Date.now()) {
+  const minutes = Math.floor((now - fetchedAt) / 60000);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h`;
+}
+
+// `cachedAt` is the fetch time of a result served from the offer cache, or
+// null when there is none to show (a live fetch, or a cached result with no
+// fetch time). A null `cachedAt` gets no age label.
 function displayPriceInfo(
   item,
   prices,
@@ -167,6 +186,7 @@ function displayPriceInfo(
   asin = null,
   productType = "unknown",
   currentFormat = null,
+  { cachedAt = null } = {},
 ) {
   // Remove any existing display
   const existingDisplay = item.querySelector(".amz-price-checker-display");
@@ -187,7 +207,10 @@ function displayPriceInfo(
     display.innerHTML = "⏳ Checking all prices...";
   } else if (prices.length === 0) {
     // An empty success only comes from Amazon's "no other sellers" page.
-    display.textContent = "No other sellers right now";
+    display.textContent =
+      cachedAt === null
+        ? "No other sellers right now"
+        : `No other sellers as of ${formatCacheAge(cachedAt)} ago`;
   } else {
     const lowestPrice = prices[0];
     const wishlistPrice = extractPrice(item.getAttribute("data-price"));
@@ -246,6 +269,13 @@ function displayPriceInfo(
     }
 
     display.innerHTML = html;
+    if (cachedAt !== null) {
+      const age = document.createElement("div");
+      age.className = "amz-price-checker-age";
+      age.style.cssText = "font-size: 11px; color: #666; margin-top: 5px;";
+      age.textContent = `Prices as of ${formatCacheAge(cachedAt)} ago. Rescan to refresh.`;
+      display.appendChild(age);
+    }
   }
 
   // Find best insertion point - after the price info
@@ -458,7 +488,9 @@ async function processWishlistItem(item, { fresh = false } = {}) {
   }
 
   if (result.ok) {
-    displayPriceInfo(item, result.prices, false, asin, productType, currentFormat);
+    displayPriceInfo(item, result.prices, false, asin, productType, currentFormat, {
+      cachedAt: result.cachedAt,
+    });
     if (DEBUG_MODE && result.prices.length > 0) {
       console.log(`Found ${result.prices.length} prices for "${title}":`, result.prices);
     }
