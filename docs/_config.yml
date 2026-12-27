@@ -1,0 +1,15 @@
+# Pages serves this folder only for privacy.html, the Chrome Web Store
+# privacy-policy URL. Everything else here is repo documentation. Jekyll
+# parses any file it publishes for Liquid, so one stray "{{" in a doc
+# would fail the build and stop privacy-policy updates from deploying.
+# A new doc under docs/ needs a line here.
+exclude:
+  - CHANGELOG.md
+  - DEVELOPMENT.md
+  - HOWTO-CHEAPEST-COPY.md
+  - INSTALLATION.md
+  - PROJECT-STRUCTURE.md
+  - RELEASE-WORKFLOW.md
+  - VERSIONING.md
+  - chrome-web-store
+  - claudedocs

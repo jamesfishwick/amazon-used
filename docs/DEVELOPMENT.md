@@ -1,13 +1,13 @@
 # Development Guide
 
-Guide for working on Cheapest Read locally. Scope is **books on amazon.com**; music, video, and non-US marketplaces are being removed and should not be re-introduced in new code.
+Guide for working on Cheapest Read locally. Scope is **books on amazon.com**. Music, video, and non-US marketplaces were removed and should not be re-introduced in new code.
 
 ## Key files
 
 All extension source lives under [`src/`](../src/). Chrome's extension root is `src/` — when loading unpacked, select that directory.
 
 - `src/manifest.json` — MV3 extension configuration (name, permissions, content scripts, popup).
-- `src/popup.html` / `src/popup.js` — Extension popup entry point. **Currently broken** — see `FIS-33`. Do not add new features here until that ticket closes.
+- `src/popup.html` / `src/popup.js` — Extension popup. Confirms you are on a wishlist and offers a rescan.
 - `src/content.js` — Wishlist page scanner. Reads ASINs, triggers per-item offer fetches, renders results.
 - `src/background.js` — Service worker. Coordinates the tab-based offer-fetch flow.
 - `src/offers-content.js` — Runs in the offer-listing tabs, extracts offers from the `aodAjaxMain` response.
@@ -45,7 +45,7 @@ shellcheck is required in CI and recommended locally (`brew install shellcheck`)
 
 ## Testing
 
-The `tests/` directory contains standalone Node/Playwright scripts used for manual and ad-hoc validation. See [../tests/README.md](../tests/README.md) for the active vs. archived scripts. A unified `npm test` harness is on the roadmap and tracked in the FIS-23 plan.
+`npm test` runs the headless Playwright happy path and the label render spec against local fixtures. CI runs it on every PR. See [../tests/README.md](../tests/README.md) for what each spec covers; `tests/archive/` holds older standalone scripts that are not wired in.
 
 Headless Playwright is preferred when driving the browser from scripts.
 
@@ -58,11 +58,4 @@ Manual test areas:
 
 ## Roadmap and future work
 
-There is one canonical roadmap for this extension: the `FIS-23` plan (Milestones A–D). It replaces the earlier "Future Improvements" list that used to live here. When you are deciding what to build next, read the plan, not this file.
-
-Major themes on that roadmap:
-
-- **Milestone A** — stabilize and narrow scope: fix the popup, narrow to books and `amazon.com`, delete dev artifacts at the repo root.
-- **Milestone B** — extraction parity: seller, condition, and dedup to >=95% on books.
-- **Milestone C** — harden for daily use: caching, retries, a real `npm test`.
-- **Milestone D** — distribution: dev-mode build artifact first, Chrome Web Store listing after.
+[ROADMAP.md](../ROADMAP.md) is the one roadmap for this extension: milestone status, open work, and the decisions behind them. When you are deciding what to build next, read it, not this file.

@@ -1,6 +1,5 @@
 <!--
-v0 review process — from FIS-28.
-Keep each section concise. Reviewer will block on anything missing.
+Keep each section concise. See RELEASE-WORKFLOW.md for the merge and release steps.
 -->
 
 ## What changed
@@ -19,7 +18,7 @@ Keep each section concise. Reviewer will block on anything missing.
 
 ## Linked issue
 
-<!-- Paste the FIS ticket link and paraphrase the acceptance criteria this PR satisfies. -->
+<!-- Link the GitHub issue ("Closes #N") and paraphrase the acceptance criteria this PR satisfies. -->
 
 - Issue:
 - Acceptance criteria met:
