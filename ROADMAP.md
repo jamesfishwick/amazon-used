@@ -2,7 +2,7 @@
 
 This is the canonical roadmap for Cheapest Read. It replaces the `FIS-23` plan, which lived in a ticket tracker that is no longer in use. If another doc in this repo disagrees with this file, this file wins.
 
-Last updated: 2026-12-26.
+Last updated: 2026-12-27.
 
 ## Product
 
@@ -51,7 +51,8 @@ Open follow-up:
 - **Read the offers panel only once it holds an offer.** Done in [PR #34](https://github.com/jamesfishwick/amazon-used/pull/34). An empty offer list no longer counts as loaded, and Amazon's "no other sellers" message waits 2 seconds for a pinned offer before the book reports zero offers. ([#32](https://github.com/jamesfishwick/amazon-used/issues/32), [#33](https://github.com/jamesfishwick/amazon-used/issues/33))
 - **Two possible early reads.** Not started, and neither shows up in any saved test page, so each needs a live `amazon.com` page to confirm first. A pinned offer can end the wait before the rest of the list loads ([#35](https://github.com/jamesfishwick/amazon-used/issues/35)). An offer that renders before its price fails as a page change with no retry ([#36](https://github.com/jamesfishwick/amazon-used/issues/36)).
 - **Per-ASIN response caching.** Done in [PR #38](https://github.com/jamesfishwick/amazon-used/pull/38). Each book's successful offer result is cached for 6 hours, so repeat scans open fewer hidden tabs and are less likely to trip a CAPTCHA. Rescan and Retry skip the cache. ([#25](https://github.com/jamesfishwick/amazon-used/issues/25))
-- **Show the age of a cached price.** Not started. A cached row looks the same as a live one, even near the 6-hour limit. Each cache entry already stores its fetch time, and the row should show it, such as "as of 3h ago". ([#39](https://github.com/jamesfishwick/amazon-used/issues/39))
+- **Show the age of a cached price.** Done in [PR #41](https://github.com/jamesfishwick/amazon-used/pull/41). A cached row now ends with "Prices as of 2h ago. Rescan to refresh.", and a cached no-sellers result reads "No other sellers as of 2h ago". A live result shows no age. ([#39](https://github.com/jamesfishwick/amazon-used/issues/39))
+- **Keep that age current.** Not started. The age is worked out once, when the row is drawn, so a tab left open for hours shows an age that is hours too young, even past the 6-hour limit. It needs a decision first: once a shown price passes 6 hours, should the label keep counting or say the price has expired? ([#42](https://github.com/jamesfishwick/amazon-used/issues/42))
 - **Playwright security advisory.** Done in [PR #31](https://github.com/jamesfishwick/amazon-used/pull/31). `playwright` 1.66.1 clears the advisory and installs Chromium on the Ubuntu 26.04 CI runner, which 1.53.1 could not. ([#27](https://github.com/jamesfishwick/amazon-used/issues/27))
 
 ### D1: Dev-mode release (done)
