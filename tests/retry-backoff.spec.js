@@ -429,6 +429,20 @@ async function runExtractFailureTier(reporter) {
       JSON.stringify(digitalSmall),
     );
 
+    // The message alone waits out the grace period, so 500ms steps let the
+    // pinned offer land at 1s before the grace ends at 2s.
+    const latePinned = await extractOn(ctx, base, "offers-no-sellers-pinned-late.html", {
+      stepMs: 500,
+      steps: 10,
+    });
+    reporter.expect(
+      "pinned offer rendering after the 'no other sellers' text -> still returned",
+      latePinned?.success === true &&
+        latePinned.offers.length === 1 &&
+        latePinned.offers[0].price === 19.99,
+      JSON.stringify(latePinned),
+    );
+
     const unreadablePinned = await extractOn(ctx, base, "offers-no-sellers-unreadable-pinned.html");
     reporter.expect(
       "'no other sellers' beside an unreadable pinned offer -> reason 'offers-unparsed'",
@@ -438,8 +452,8 @@ async function runExtractFailureTier(reporter) {
 
     const panelEmpty = await extractOn(ctx, base, "offers-panel-empty.html");
     reporter.expect(
-      "panel shell with an empty offer list -> retryable reason 'offers-panel-empty'",
-      panelEmpty?.success === false && panelEmpty.reason === "offers-panel-empty",
+      "panel shell with an empty offer list waits, then 'offers-empty-after-timeout'",
+      panelEmpty?.success === false && panelEmpty.reason === "offers-empty-after-timeout",
       JSON.stringify(panelEmpty),
     );
 
@@ -591,13 +605,6 @@ async function runBackgroundTier(reporter) {
       reasonPrefix: "extract-failed: offers-all-digital",
       attempts: 1,
       tabs: 1,
-    },
-    {
-      label: "empty offer list is retried",
-      scenario: { reply: async () => ({ success: false, reason: "offers-panel-empty" }) },
-      reasonPrefix: "extract-failed: offers-panel-empty",
-      attempts: 3,
-      tabs: 3,
     },
     {
       label: "reply with no offers array",
@@ -766,15 +773,13 @@ async function runContentTier(reporter) {
       unreachable: failureHint("message-error: Could not establish connection"),
       digital: failureHint("extract-failed: offers-all-digital"),
       malformed: failureHint("message-error: malformed response"),
-      empty: failureHint("extract-failed: offers-panel-empty"),
     }));
     reporter.expect(
       "a connection failure blames the extension link, not Amazon's page",
       hints.unreachable.includes("could not reach") &&
         hints.digital.includes("digital editions") &&
         hints.malformed.includes("Reload this page") &&
-        !hints.malformed.includes("could not reach") &&
-        hints.empty.includes("still empty"),
+        !hints.malformed.includes("could not reach"),
       JSON.stringify(hints),
     );
     reporter.expect(

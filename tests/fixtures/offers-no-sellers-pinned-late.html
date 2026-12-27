@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Amazon.com</title></head>
+  <body>
+    <!-- The "no other sellers" message renders first and Amazon's pinned
+         offer arrives a second later. -->
+    <div id="all-offers-display">
+      <div id="aod-message-component">Currently, there are no other sellers you can buy from on this page.</div>
+    </div>
+    <script>
+      setTimeout(() => {
+        const pinned = document.createElement("div");
+        pinned.id = "aod-pinned-offer";
+        pinned.innerHTML =
+          '<div id="aod-offer-heading">New</div>' +
+          '<span class="a-price"><span class="a-offscreen">$19.99</span><span aria-hidden="true">$19.99</span></span>' +
+          '<div id="aod-offer-soldBy">Ships from and sold by Amazon.com</div>';
+        document.getElementById("all-offers-display").prepend(pinned);
+      }, 1000);
+    </script>
+  </body>
+</html>

@@ -9,6 +9,9 @@
   const DEBUG_MODE = true;
   // background.js sizes its post-load timer from this. Change both together.
   const OFFERS_WAIT_MS = 20000;
+  // Amazon can print "no other sellers" beside a pinned offer that renders a
+  // moment later, so the message alone waits this long for an offer to show.
+  const NO_SELLERS_GRACE_MS = 2000;
 
   // Books-only filter: exclude digital formats detectable from container text.
   function isDigitalContext(text) {
@@ -28,6 +31,7 @@
 
     return new Promise((resolve) => {
       const start = Date.now();
+      let noSellersSince = null;
 
       const checkDiv = () => {
         // Real Amazon product page wraps the list in #all-offers-display.
@@ -59,22 +63,24 @@
           .toLowerCase()
           .includes("currently, there are no other sellers");
 
-        if (noSellers) {
-          resolve({ noSellers: true, div });
+        // Ready once a real offer root is present. `#aod-offer-list` and the
+        // per-offer sub-parts share the id prefix, so an empty list in a large
+        // panel shell would otherwise count as ready and be read too early.
+        if (countOfferCandidates(div) > 0 && contentLength > 2000) {
+          resolve({ noSellers, div });
           return;
         }
 
-        // Heuristic: once we can see at least one offer container, we're ready.
-        const hasOfferContainer = !!div.querySelector(
-          '[id="aod-offer"], [id="aod-pinned-offer"], [id^="aod-offer-"]',
-        );
-        if (hasOfferContainer && contentLength > 2000) {
-          resolve({ noSellers: false, div });
-          return;
+        if (noSellers) {
+          if (noSellersSince === null) noSellersSince = Date.now();
+          if (Date.now() - noSellersSince >= NO_SELLERS_GRACE_MS) {
+            resolve({ noSellers: true, div });
+            return;
+          }
         }
 
         if (Date.now() - start > OFFERS_WAIT_MS) {
-          resolve({ noSellers: false, div, timeout: true });
+          resolve({ noSellers, div, timeout: true });
           return;
         }
         setTimeout(checkDiv, 500);
@@ -334,7 +340,6 @@
         ) {
           reason = "offers-all-digital";
         } else if (result.timeout) reason = "offers-empty-after-timeout";
-        else if (stats.candidates === 0) reason = "offers-panel-empty";
         if (DEBUG_MODE) console.log(`EMPTY PARSE: ${reason}`);
         return { success: false, reason };
       }
