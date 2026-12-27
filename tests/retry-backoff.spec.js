@@ -1279,19 +1279,28 @@ async function runContentTier(reporter) {
 
     const aged = await page.evaluate(async () => {
       const HOUR_MS = 60 * 60 * 1000;
+      const now = Date.now();
       const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
-      const render = async (response) => {
-        const item = findWishlistItems()[0];
-        processedASINs.delete(extractASIN(item));
-        window.__nextResponses.push(response);
-        await processWishlistItem(item);
-        const display = item.querySelector(".amz-price-checker-display");
+      const read = () => {
+        const display = findWishlistItems()[0].querySelector(".amz-price-checker-display");
         return {
           text: display?.textContent || "",
           label: display?.querySelector(".amz-price-checker-age")?.textContent ?? null,
         };
       };
-      const now = Date.now();
+      const render = async (response) => {
+        const item = findWishlistItems()[0];
+        processedASINs.delete(extractASIN(item));
+        window.__nextResponses.push(response);
+        await processWishlistItem(item);
+        return read();
+      };
+      // Draws a response, then refreshes the labels as if `later` ms had passed.
+      const renderThenRefresh = async (response, later) => {
+        await render(response);
+        refreshCacheAges(now + later);
+        return read();
+      };
       return {
         cached: await render({
           success: true,
@@ -1316,6 +1325,42 @@ async function runContentTier(reporter) {
           cached: true,
           fetchedAt: now - 45 * 60000,
         }),
+        expired: await render({
+          success: true,
+          prices: [offer],
+          attempts: 0,
+          cached: true,
+          fetchedAt: now - 7 * HOUR_MS,
+        }),
+        expiredEmpty: await render({
+          success: true,
+          prices: [],
+          attempts: 0,
+          cached: true,
+          fetchedAt: now - 7 * HOUR_MS,
+        }),
+        refreshed: await renderThenRefresh(
+          {
+            success: true,
+            prices: [offer],
+            attempts: 0,
+            cached: true,
+            fetchedAt: now - 2 * HOUR_MS,
+          },
+          5 * HOUR_MS,
+        ),
+        refreshedEmpty: await renderThenRefresh(
+          { success: true, prices: [], attempts: 0, cached: true, fetchedAt: now - 45 * 60000 },
+          2 * HOUR_MS,
+        ),
+        refreshedLive: await renderThenRefresh(
+          { success: true, prices: [offer], attempts: 1, cached: false },
+          5 * HOUR_MS,
+        ),
+        limit: [
+          cacheAgeText(now - (6 * HOUR_MS - 1), false, now),
+          cacheAgeText(now - 6 * HOUR_MS, false, now),
+        ],
         ages: [
           formatCacheAge(now - 59000, now),
           formatCacheAge(now - 59 * 60000, now),
@@ -1345,10 +1390,110 @@ async function runContentTier(reporter) {
       JSON.stringify(aged.cachedEmpty),
     );
     reporter.expect(
+      "a cached price at or past the 6-hour cache limit says it may be out of date",
+      aged.expired.label === "Prices from 7h ago may be out of date. Rescan to refresh." &&
+        aged.expiredEmpty.text ===
+          "No other sellers as of 7h ago, which may be out of date. Rescan to refresh." &&
+        JSON.stringify(aged.limit) ===
+          JSON.stringify([
+            "Prices as of 5h ago. Rescan to refresh.",
+            "Prices from 6h ago may be out of date. Rescan to refresh.",
+          ]),
+      JSON.stringify({ expired: aged.expired, expiredEmpty: aged.expiredEmpty, limit: aged.limit }),
+    );
+    reporter.expect(
+      "a label drawn earlier is rewritten with its current age, crossing the limit if it must",
+      aged.refreshed.label === "Prices from 7h ago may be out of date. Rescan to refresh." &&
+        aged.refreshed.text.includes("$4.50") &&
+        aged.refreshedEmpty.text === "No other sellers as of 2h ago",
+      JSON.stringify({ refreshed: aged.refreshed, refreshedEmpty: aged.refreshedEmpty }),
+    );
+    reporter.expect(
+      "refreshing leaves a live price without an age label",
+      aged.refreshedLive.label === null && !aged.refreshedLive.text.includes("ago"),
+      JSON.stringify(aged.refreshedLive),
+    );
+    reporter.expect(
       "the age reads in minutes under an hour, whole hours after, and never negative",
       JSON.stringify(aged.ages) ===
         JSON.stringify(["under a minute", "59m", "1h", "5h", "under a minute"]),
       JSON.stringify(aged.ages),
+    );
+
+    const ticking = await page.evaluate(async () => {
+      const HOUR_MS = 60 * 60 * 1000;
+      const realNow = Date.now;
+      const realSetInterval = window.setInterval;
+      const realProcessWishlistItem = processWishlistItem;
+      const timers = [];
+      window.setInterval = (fn, ms) => {
+        timers.push({ fn, ms });
+        return 0;
+      };
+      // The page's own startup, with a first scan that rejects. The refresh
+      // must be running anyway, or a bad row would freeze every label.
+      processWishlistItem = async () => {
+        throw new Error("render blew up");
+      };
+      let initError = "";
+      try {
+        await init();
+      } catch (e) {
+        initError = e.message;
+      } finally {
+        processWishlistItem = realProcessWishlistItem;
+        window.setInterval = realSetInterval;
+      }
+
+      const [first, second] = findWishlistItems();
+      const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+      for (const [item, prices] of [
+        [first, [offer]],
+        [second, []],
+      ]) {
+        processedASINs.delete(extractASIN(item));
+        window.__nextResponses.push({
+          success: true,
+          prices,
+          attempts: 0,
+          cached: true,
+          fetchedAt: realNow() - 2 * HOUR_MS,
+        });
+        await processWishlistItem(item);
+      }
+      const labels = () => [
+        first.querySelector(".amz-price-checker-age")?.textContent ?? null,
+        second.querySelector(".amz-price-checker-display")?.textContent ?? null,
+      ];
+
+      const start = realNow();
+      try {
+        Date.now = () => start + HOUR_MS;
+        timers[0]?.fn();
+        const afterTick = labels();
+        Date.now = () => start + 5 * HOUR_MS;
+        document.dispatchEvent(new Event("visibilitychange"));
+        const afterShown = labels();
+        return { initError, intervals: timers.map((t) => t.ms), afterTick, afterShown };
+      } finally {
+        Date.now = realNow;
+      }
+    });
+    reporter.expect(
+      "page startup keeps cached ages current on every row, even when its first scan throws",
+      ticking.initError === "render blew up" &&
+        JSON.stringify(ticking.intervals) === "[60000]" &&
+        JSON.stringify(ticking.afterTick) ===
+          JSON.stringify([
+            "Prices as of 3h ago. Rescan to refresh.",
+            "No other sellers as of 3h ago",
+          ]) &&
+        JSON.stringify(ticking.afterShown) ===
+          JSON.stringify([
+            "Prices from 7h ago may be out of date. Rescan to refresh.",
+            "No other sellers as of 7h ago, which may be out of date. Rescan to refresh.",
+          ]),
+      JSON.stringify(ticking),
     );
 
     const thrown = await page.evaluate(async () => {
