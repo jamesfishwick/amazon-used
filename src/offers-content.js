@@ -244,10 +244,15 @@
     return Array.from(seen.values());
   }
 
-  function parseOffersFromDiv(root) {
+  // `stats`, when given, records why containers yielded no offer, so the
+  // caller can tell a panel of only digital editions from unreadable markup.
+  function parseOffersFromDiv(root, stats = {}) {
+    stats.containers = 0;
+    stats.digital = 0;
     if (!root) return [];
 
     const containers = getOfferContainers(root);
+    stats.containers = containers.length;
     if (DEBUG_MODE) {
       console.log(`Parsing ${containers.length} offer containers`);
     }
@@ -256,6 +261,7 @@
     for (const container of containers) {
       const offer = extractOfferFrom(container);
       if (offer) raw.push(offer);
+      else if (isDigitalContext(container.innerText || container.textContent)) stats.digital++;
     }
 
     const unique = dedupeOffers(raw);
@@ -284,9 +290,10 @@
     return false;
   }
 
-  // Only an explicit "no other sellers" page may report zero offers as a
-  // success. Every other empty outcome is a failure the caller can retry,
-  // because an empty success renders as "no offers" with no error.
+  // Zero offers is a success only when Amazon says so ("no other sellers") or
+  // every offer on the panel is a digital edition we skip on purpose. Every
+  // other empty outcome fails, because an empty success renders as
+  // "no offers" with no error.
   async function extractOffers() {
     try {
       if (detectRobotCheck()) {
@@ -294,17 +301,22 @@
         return { success: false, reason: "robot-check" };
       }
       const result = await waitForOffersToLoad();
-      if (result.noSellers) return { success: true, offers: [] };
+      if (result.noSellers) {
+        // "No *other* sellers" can sit beside a pinned offer, so parse anyway.
+        return { success: true, offers: parseOffersFromDiv(result.div) };
+      }
       if (!result.div) {
         const reason =
           result.robotCheck || detectRobotCheck() ? "robot-check" : "offers-root-missing";
         if (DEBUG_MODE) console.log(`NO OFFERS ROOT: ${reason}`);
         return { success: false, reason };
       }
-      const offers = parseOffersFromDiv(result.div);
+      const stats = {};
+      const offers = parseOffersFromDiv(result.div, stats);
       if (offers.length === 0) {
-        // Containers rendered but none parsed (price markup drift), or the
-        // panel never filled in. Either way the zero is not real.
+        if (stats.containers > 0 && stats.digital === stats.containers) {
+          return { success: true, offers: [] };
+        }
         const reason = result.timeout ? "offers-empty-after-timeout" : "offers-unparsed";
         if (DEBUG_MODE) console.log(`EMPTY PARSE: ${reason}`);
         return { success: false, reason };

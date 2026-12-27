@@ -408,6 +408,20 @@ async function runExtractFailureTier(reporter) {
       JSON.stringify(noSellers),
     );
 
+    const pinned = await extractOn(ctx, base, "offers-no-sellers-pinned.html");
+    reporter.expect(
+      "'no other sellers' beside a pinned offer -> the pinned offer is returned",
+      pinned?.success === true && pinned.offers.length === 1 && pinned.offers[0].price === 19.99,
+      JSON.stringify(pinned),
+    );
+
+    const digital = await extractOn(ctx, base, "offers-all-digital.html");
+    reporter.expect(
+      "panel of only digital editions -> { success:true, offers:[] }",
+      digital?.success === true && Array.isArray(digital.offers) && digital.offers.length === 0,
+      JSON.stringify(digital),
+    );
+
     const real = await extractOn(ctx, base, "offers-0374157359.html");
     reporter.expect(
       "real offers fixture still succeeds with offers",
@@ -496,7 +510,8 @@ function loadBackground(scenario) {
     new Promise((resolve) => {
       onMessage({ action: "fetchPrices", asin, productType: "book" }, null, resolve);
     });
-  return { fetchPrices, created, removed, sent, updatedListeners };
+  const read = (name) => vm.runInContext(name, context);
+  return { fetchPrices, created, removed, sent, updatedListeners, read };
 }
 
 async function runBackgroundTier(reporter) {
@@ -543,6 +558,20 @@ async function runBackgroundTier(reporter) {
       tabs: 1,
     },
     {
+      label: "unreadable price markup is not retried",
+      scenario: { reply: async () => ({ success: false, reason: "offers-unparsed" }) },
+      reasonPrefix: "extract-failed: offers-unparsed",
+      attempts: 1,
+      tabs: 1,
+    },
+    {
+      label: "reply with no offers array",
+      scenario: { reply: async () => ({ success: true }) },
+      reasonPrefix: "message-error: malformed response",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
       label: "content script never answers after load",
       scenario: { reply: () => new Promise(() => {}) },
       reasonPrefix: "timeout: extract",
@@ -586,6 +615,18 @@ async function runBackgroundTier(reporter) {
         bg.sent.every((id) => id < 1000) &&
         bg.updatedListeners.size === 0,
       `sent=${JSON.stringify(bg.sent)} listeners=${bg.updatedListeners.size}`,
+    );
+  }
+
+  {
+    // The two files can't share a constant, so pin the relation here.
+    const bg = loadBackground({ reply: async () => ({ success: true, offers: [] }) });
+    const src = fs.readFileSync(path.join(ROOT, "src", "offers-content.js"), "utf8");
+    const waitMs = Number(src.match(/const OFFERS_WAIT_MS = (\d+);/)?.[1]);
+    reporter.expect(
+      "background extract budget outlasts the settle plus the content script's wait",
+      waitMs > 0 && bg.read("EXTRACT_TIMEOUT_MS") > bg.read("POST_LOAD_SETTLE_MS") + waitMs + 1000,
+      `extract=${bg.read("EXTRACT_TIMEOUT_MS")} settle=${bg.read("POST_LOAD_SETTLE_MS")} wait=${waitMs}`,
     );
   }
 

@@ -10,6 +10,9 @@ const POST_LOAD_SETTLE_MS = 3000;
 // Must exceed offers-content.js OFFERS_WAIT_MS (20s), so the page reports
 // its own reason (robot-check, offers-root-missing, ...) before we give up.
 const EXTRACT_TIMEOUT_MS = POST_LOAD_SETTLE_MS + 20000 + 5000;
+// A CAPTCHA does not clear within the backoff window, and unreadable price
+// markup is the same on every attempt, so retrying either only adds load.
+const NON_RETRYABLE_EXTRACT_REASONS = new Set(["robot-check", "offers-unparsed"]);
 
 function _extractPrice(priceText) {
   if (!priceText) return null;
@@ -85,12 +88,15 @@ function fetchOffersOnce(asin, productType, currentFormat) {
                   done({
                     ok: false,
                     reason: `extract-failed: ${reasonDetail}`,
-                    // A CAPTCHA does not clear within the backoff window.
-                    retryable: reasonDetail !== "robot-check",
+                    retryable: !NON_RETRYABLE_EXTRACT_REASONS.has(reasonDetail),
                   });
                   return;
                 }
-                done({ ok: true, value: response.offers || [] });
+                if (!Array.isArray(response.offers)) {
+                  done({ ok: false, reason: "message-error: malformed response" });
+                  return;
+                }
+                done({ ok: true, value: response.offers });
               })
               .catch((error) => {
                 const msg = error?.message ? error.message : String(error);
