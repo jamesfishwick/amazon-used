@@ -10,9 +10,13 @@ const POST_LOAD_SETTLE_MS = 3000;
 // Must exceed offers-content.js OFFERS_WAIT_MS (20s), so the page reports
 // its own reason (robot-check, offers-root-missing, ...) before we give up.
 const EXTRACT_TIMEOUT_MS = POST_LOAD_SETTLE_MS + 20000 + 5000;
-// A CAPTCHA does not clear within the backoff window, and unreadable price
-// markup is the same on every attempt, so retrying either only adds load.
-const NON_RETRYABLE_EXTRACT_REASONS = new Set(["robot-check", "offers-unparsed"]);
+// A CAPTCHA does not clear within the backoff window, and unreadable or
+// digital-only offers are the same on every attempt, so retrying only adds load.
+const NON_RETRYABLE_EXTRACT_REASONS = new Set([
+  "robot-check",
+  "offers-unparsed",
+  "offers-all-digital",
+]);
 
 function _extractPrice(priceText) {
   if (!priceText) return null;

@@ -88,6 +88,15 @@
   const SUBCOMPONENT_ID =
     /^aod-(pinned-)?offer-(heading|soldBy|shipsFrom|price|seller-rating|added-to-cart|updated-cart|not-added-to-cart|view-cart|promotion|qty-|upsell|list|main-content-show-more|main-content-show-less|additional-content|show-more-link|show-less-link)/;
 
+  // Outermost offer roots, before any price filter. Comparing this count with
+  // the parsed containers tells "an offer we can't read" from "no offer".
+  function countOfferCandidates(root) {
+    const els = [
+      ...root.querySelectorAll('[id="aod-offer"], [id="aod-pinned-offer"], [id^="aod-offer-"]'),
+    ].filter((el) => !SUBCOMPONENT_ID.test(el.id));
+    return els.filter((el) => !els.some((other) => other !== el && other.contains(el))).length;
+  }
+
   function getOfferContainers(root) {
     const candidates = root.querySelectorAll(
       '[id="aod-offer"], [id="aod-pinned-offer"], [id^="aod-offer-"]',
@@ -247,10 +256,12 @@
   // `stats`, when given, records why containers yielded no offer, so the
   // caller can tell a panel of only digital editions from unreadable markup.
   function parseOffersFromDiv(root, stats = {}) {
+    stats.candidates = 0;
     stats.containers = 0;
     stats.digital = 0;
     if (!root) return [];
 
+    stats.candidates = countOfferCandidates(root);
     const containers = getOfferContainers(root);
     stats.containers = containers.length;
     if (DEBUG_MODE) {
@@ -290,10 +301,9 @@
     return false;
   }
 
-  // Zero offers is a success only when Amazon says so ("no other sellers") or
-  // every offer on the panel is a digital edition we skip on purpose. Every
-  // other empty outcome fails, because an empty success renders as
-  // "no offers" with no error.
+  // Zero offers is a success only on Amazon's own "no other sellers" page with
+  // no offer element beside it. Every other empty outcome fails with a reason,
+  // because an empty success renders as "no offers" with no error.
   async function extractOffers() {
     try {
       if (detectRobotCheck()) {
@@ -301,23 +311,25 @@
         return { success: false, reason: "robot-check" };
       }
       const result = await waitForOffersToLoad();
-      if (result.noSellers) {
-        // "No *other* sellers" can sit beside a pinned offer, so parse anyway.
-        return { success: true, offers: parseOffersFromDiv(result.div) };
-      }
       if (!result.div) {
         const reason =
           result.robotCheck || detectRobotCheck() ? "robot-check" : "offers-root-missing";
         if (DEBUG_MODE) console.log(`NO OFFERS ROOT: ${reason}`);
         return { success: false, reason };
       }
+      // "No *other* sellers" can sit beside a pinned offer, so parse either way.
       const stats = {};
       const offers = parseOffersFromDiv(result.div, stats);
       if (offers.length === 0) {
-        if (stats.containers > 0 && stats.digital === stats.containers) {
-          return { success: true, offers: [] };
+        if (result.noSellers && stats.candidates === 0) return { success: true, offers: [] };
+        let reason = "offers-unparsed";
+        if (result.timeout) reason = "offers-empty-after-timeout";
+        else if (stats.candidates === 0) reason = "offers-panel-empty";
+        // The digital test reads the whole offer, seller notes included, so
+        // an all-digital panel is reported rather than shown as a real zero.
+        else if (stats.containers === stats.candidates && stats.digital === stats.containers) {
+          reason = "offers-all-digital";
         }
-        const reason = result.timeout ? "offers-empty-after-timeout" : "offers-unparsed";
         if (DEBUG_MODE) console.log(`EMPTY PARSE: ${reason}`);
         return { success: false, reason };
       }

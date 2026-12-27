@@ -417,9 +417,23 @@ async function runExtractFailureTier(reporter) {
 
     const digital = await extractOn(ctx, base, "offers-all-digital.html");
     reporter.expect(
-      "panel of only digital editions -> { success:true, offers:[] }",
-      digital?.success === true && Array.isArray(digital.offers) && digital.offers.length === 0,
+      "panel of only digital editions -> reason 'offers-all-digital', not a silent zero",
+      digital?.success === false && digital.reason === "offers-all-digital",
       JSON.stringify(digital),
+    );
+
+    const unreadablePinned = await extractOn(ctx, base, "offers-no-sellers-unreadable-pinned.html");
+    reporter.expect(
+      "'no other sellers' beside an unreadable pinned offer -> reason 'offers-unparsed'",
+      unreadablePinned?.success === false && unreadablePinned.reason === "offers-unparsed",
+      JSON.stringify(unreadablePinned),
+    );
+
+    const panelEmpty = await extractOn(ctx, base, "offers-panel-empty.html");
+    reporter.expect(
+      "panel shell with an empty offer list -> retryable reason 'offers-panel-empty'",
+      panelEmpty?.success === false && panelEmpty.reason === "offers-panel-empty",
+      JSON.stringify(panelEmpty),
     );
 
     const real = await extractOn(ctx, base, "offers-0374157359.html");
@@ -563,6 +577,20 @@ async function runBackgroundTier(reporter) {
       reasonPrefix: "extract-failed: offers-unparsed",
       attempts: 1,
       tabs: 1,
+    },
+    {
+      label: "digital-only panel is not retried",
+      scenario: { reply: async () => ({ success: false, reason: "offers-all-digital" }) },
+      reasonPrefix: "extract-failed: offers-all-digital",
+      attempts: 1,
+      tabs: 1,
+    },
+    {
+      label: "empty offer list is retried",
+      scenario: { reply: async () => ({ success: false, reason: "offers-panel-empty" }) },
+      reasonPrefix: "extract-failed: offers-panel-empty",
+      attempts: 3,
+      tabs: 3,
     },
     {
       label: "reply with no offers array",
@@ -727,6 +755,15 @@ async function runContentTier(reporter) {
       processedASINs.delete(extractASIN(item));
       return hint;
     });
+    const hints = await page.evaluate(() => ({
+      unreachable: failureHint("message-error: Could not establish connection"),
+      digital: failureHint("extract-failed: offers-all-digital"),
+    }));
+    reporter.expect(
+      "a connection failure blames the extension link, not Amazon's page",
+      hints.unreachable.includes("could not reach") && hints.digital.includes("digital editions"),
+      JSON.stringify(hints),
+    );
     reporter.expect(
       "a CAPTCHA failure tells the user to solve it before pressing Retry",
       captcha.includes("CAPTCHA") && captcha.includes("then press Retry"),

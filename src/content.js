@@ -259,7 +259,13 @@ function failureHint(reason) {
   if (reason.includes("offers-unparsed")) {
     return "Amazon's offer page has changed, and its prices could not be read.";
   }
+  if (reason.includes("offers-all-digital")) {
+    return "Amazon lists only digital editions here, which this extension skips.";
+  }
   if (reason.includes("timeout")) return "Amazon's offer page took too long to load.";
+  if (reason.includes("tab-create-failed") || reason.includes("message-error")) {
+    return "The extension could not reach Amazon's offer page. Press Retry, or reload this page if it keeps failing.";
+  }
   return "The offers page could not be read.";
 }
 
