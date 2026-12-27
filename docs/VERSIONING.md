@@ -51,7 +51,7 @@ PRs that do not ship user-visible behavior (CI-only changes, non-shipping docs, 
 
 ## Current state — pre-Web-Store
 
-The repo has never had a public release. `src/manifest.json` was imported carrying `1.3` (no tag), then bumped to `1.4.0` (tag `v1.4.0`) when FIS-40's dev-mode build script landed. Until [FIS-58](https://github.com/jamesfishwick/amazon-used/issues/58) (Chrome Web Store listing) ships, users install the unpacked build themselves and the only consumers of the `version` field are dev-mode reviewers.
+The repo has never had a public release. `src/manifest.json` was imported carrying `1.3` (no tag), then bumped to `1.4.0` (tag `v1.4.0`) when FIS-40's dev-mode build script landed. Until the Chrome Web Store listing ships (see [ROADMAP.md](../ROADMAP.md)), users install the unpacked build themselves and the only consumers of the `version` field are dev-mode reviewers.
 
 Practical effect: **the cost of a MAJOR bump is low**, because nothing external depends on the current major. Do not soften the bump rules to avoid a MAJOR; if the change is breaking, bump MAJOR and write it down. When the Web Store listing ships, whatever version is live at that moment becomes the stable baseline.
 

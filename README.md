@@ -4,8 +4,8 @@ Chrome extension that scans your Amazon wishlist and surfaces the **lowest total
 
 ## Scope
 
-- **Books only.** Physical books on `amazon.com`. Kindle and Audible offers are filtered out. Music (vinyl/CD/cassette) and video (DVD/Blu-ray) are out of scope; any remaining code paths for those formats are being removed.
-- **amazon.com only.** `.ca` and `.co.uk` are being dropped from the manifest until we have real test coverage for them.
+- **Books only.** Physical books on `amazon.com`. Kindle and Audible offers are filtered out. Music and video are out of scope.
+- **amazon.com only.** Other Amazon sites are out of scope until there is test coverage for them.
 - **Wishlist page only.** The scan entry point is the extension icon on `amazon.com/hz/wishlist/*`.
 
 ## What it does today
@@ -14,12 +14,12 @@ Chrome extension that scans your Amazon wishlist and surfaces the **lowest total
 - Fetches offers per book against the `aodAjaxMain` AJAX endpoint.
 - Parses item price, shipping cost, and total price; sorts by total.
 - Filters out digital (Kindle/Audible) offers.
+- Extracts seller and condition for each offer and collapses duplicate pinned offers.
 - Persists scan results via `chrome.storage`; supports a debug mode toggle.
 
 ## Known issues
 
-- **The popup is currently broken.** Clicking the extension icon hits an archived page. Tracked as `FIS-33` (popup P0). See [docs/INSTALLATION.md](docs/INSTALLATION.md) for the temporary workaround.
-- Seller extraction, condition extraction, and duplicate-offer dedup are partial. Tracked in the FIS-23 roadmap.
+- A transient Amazon failure (timeout, CAPTCHA page) can drop a book from the results without a visible error. Retry with backoff is in review; see [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
@@ -39,4 +39,4 @@ See [docs/RELEASE-WORKFLOW.md](docs/RELEASE-WORKFLOW.md) for the canonical chain
 
 ## Roadmap
 
-The canonical roadmap is the `FIS-23` plan (Milestones A–D: stabilize + narrow scope, extraction parity, harden for daily use, distribution). This README does not duplicate it — if the plan and this doc disagree, the plan wins.
+See [ROADMAP.md](ROADMAP.md) for status, open work, and the decision log. If it and this README disagree, the roadmap wins.
