@@ -38,7 +38,7 @@ It is for people with long Amazon wishlists who want the cheapest delivered pric
 
 ### B: Extraction parity (done)
 
-Seller and condition extraction reach 100% on a 5-ASIN live sample (new, used, paperback, hardcover, mass market), and duplicate pinned offers collapse to one. A CI gate in `tests/happy-path.spec.js` guards it. Measurements are in [claudedocs/README.md](claudedocs/README.md#extraction-parity-metrics). (FIS-38)
+Seller and condition extraction reach 100% on a 5-ASIN live sample (new, used, paperback, hardcover, mass market), and duplicate pinned offers collapse to one. A CI gate in `tests/happy-path.spec.js` guards it. Measurements are in [claudedocs/README.md](docs/claudedocs/README.md#extraction-parity-metrics). (FIS-38)
 
 Open follow-up:
 
@@ -53,7 +53,7 @@ Open follow-up:
 
 ### D1: Dev-mode release (done)
 
-`npm run build:zip` produces `dist/cheapest-read-<version>.zip`, and [INSTALLATION.md](INSTALLATION.md) walks a non-developer through loading it unpacked. Released as [`v1.4.0`](https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0). (FIS-40)
+`npm run build:zip` produces `dist/cheapest-read-<version>.zip`, and [INSTALLATION.md](docs/INSTALLATION.md) walks a non-developer through loading it unpacked. Released as [`v1.4.0`](https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0). (FIS-40)
 
 On 2026-12-25 both published release zips (`v1.4.0`, `v1.4.1`) were checked against a fresh `npm run build:zip` at their tags, and every file was byte-identical. (FIS-79)
 

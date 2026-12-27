@@ -27,8 +27,8 @@ Keep each section concise. See RELEASE-WORKFLOW.md for the merge and release ste
 
 <!-- One line per new package or bump, with a one-line justification.
      If none, write "None."
-     For manifest.json version bumps: follow docs/VERSIONING.md and update
-     CHANGELOG.md in the same PR. -->
+     For src/manifest.json version bumps: follow docs/VERSIONING.md and update
+     docs/CHANGELOG.md in the same PR. -->
 
 -
 

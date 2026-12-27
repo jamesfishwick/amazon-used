@@ -9,7 +9,7 @@ How work gets from a feature PR to a verified, released build. The repo has one 
 | 1. Open the PR                                               | Work complete, `npm test` green locally                                                               |
 | 2. Self-review and test on a real wishlist                   | `ci` check green on the PR                                                                            |
 | 3. Merge to `main`                                           | Step 2 done                                                                                           |
-| 4. Cut a GitHub release (tag + zip from `npm run build:zip`) | Merge complete; version bumped per [docs/VERSIONING.md](docs/VERSIONING.md) and `CHANGELOG.md` rolled |
+| 4. Cut a GitHub release (tag + zip from `npm run build:zip`) | Merge complete; version bumped per [VERSIONING.md](VERSIONING.md) and `CHANGELOG.md` rolled |
 | 5. Verify the release build                                  | Release asset published                                                                               |
 | 6. Install dry-run                                           | Release verified                                                                                      |
 

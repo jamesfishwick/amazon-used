@@ -2,7 +2,7 @@
 
 Deep technical notes on how Cheapest Read actually pulls offer data from Amazon. This folder is **reference-only**: selectors, DOM quirks, API observations, and a benchmark run. It is not the product roadmap.
 
-> The roadmap, milestones, and scope decisions live in [ROADMAP.md](../ROADMAP.md). If anything in this folder contradicts it, the roadmap wins.
+> The roadmap, milestones, and scope decisions live in [ROADMAP.md](../../ROADMAP.md). If anything in this folder contradicts it, the roadmap wins.
 
 ## What's in here
 
@@ -56,4 +56,4 @@ The ad-hoc Node scripts that produced this benchmark (`parse-api-simple.js`, `fe
 
 **Last Updated:** 2026-04-18
 **Scope:** books only, amazon.com only
-**Roadmap:** see [ROADMAP.md](../ROADMAP.md)
+**Roadmap:** see [ROADMAP.md](../../ROADMAP.md)
