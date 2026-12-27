@@ -1424,44 +1424,75 @@ async function runContentTier(reporter) {
       const HOUR_MS = 60 * 60 * 1000;
       const realNow = Date.now;
       const realSetInterval = window.setInterval;
+      const realProcessWishlistItem = processWishlistItem;
       const timers = [];
       window.setInterval = (fn, ms) => {
         timers.push({ fn, ms });
         return 0;
       };
-      startCacheAgeRefresh();
-      window.setInterval = realSetInterval;
+      // The page's own startup, with a first scan that rejects. The refresh
+      // must be running anyway, or a bad row would freeze every label.
+      processWishlistItem = async () => {
+        throw new Error("render blew up");
+      };
+      let initError = "";
+      try {
+        await init();
+      } catch (e) {
+        initError = e.message;
+      } finally {
+        processWishlistItem = realProcessWishlistItem;
+        window.setInterval = realSetInterval;
+      }
 
-      const item = findWishlistItems()[0];
-      processedASINs.delete(extractASIN(item));
-      window.__nextResponses.push({
-        success: true,
-        prices: [{ type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 }],
-        attempts: 0,
-        cached: true,
-        fetchedAt: realNow() - 2 * HOUR_MS,
-      });
-      await processWishlistItem(item);
-      const label = () => item.querySelector(".amz-price-checker-age")?.textContent ?? null;
+      const [first, second] = findWishlistItems();
+      const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+      for (const [item, prices] of [
+        [first, [offer]],
+        [second, []],
+      ]) {
+        processedASINs.delete(extractASIN(item));
+        window.__nextResponses.push({
+          success: true,
+          prices,
+          attempts: 0,
+          cached: true,
+          fetchedAt: realNow() - 2 * HOUR_MS,
+        });
+        await processWishlistItem(item);
+      }
+      const labels = () => [
+        first.querySelector(".amz-price-checker-age")?.textContent ?? null,
+        second.querySelector(".amz-price-checker-display")?.textContent ?? null,
+      ];
 
       const start = realNow();
       try {
         Date.now = () => start + HOUR_MS;
         timers[0]?.fn();
-        const afterTick = label();
+        const afterTick = labels();
         Date.now = () => start + 5 * HOUR_MS;
         document.dispatchEvent(new Event("visibilitychange"));
-        const afterShown = label();
-        return { intervals: timers.map((t) => t.ms), afterTick, afterShown };
+        const afterShown = labels();
+        return { initError, intervals: timers.map((t) => t.ms), afterTick, afterShown };
       } finally {
         Date.now = realNow;
       }
     });
     reporter.expect(
-      "the page rewrites cached ages every minute and when the tab comes back into view",
-      JSON.stringify(ticking.intervals) === "[60000]" &&
-        ticking.afterTick === "Prices as of 3h ago. Rescan to refresh." &&
-        ticking.afterShown === "Prices from 7h ago may be out of date. Rescan to refresh.",
+      "page startup keeps cached ages current on every row, even when its first scan throws",
+      ticking.initError === "render blew up" &&
+        JSON.stringify(ticking.intervals) === "[60000]" &&
+        JSON.stringify(ticking.afterTick) ===
+          JSON.stringify([
+            "Prices as of 3h ago. Rescan to refresh.",
+            "No other sellers as of 3h ago",
+          ]) &&
+        JSON.stringify(ticking.afterShown) ===
+          JSON.stringify([
+            "Prices from 7h ago may be out of date. Rescan to refresh.",
+            "No other sellers as of 7h ago, which may be out of date. Rescan to refresh.",
+          ]),
       JSON.stringify(ticking),
     );
 

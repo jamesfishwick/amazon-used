@@ -196,7 +196,9 @@ function cacheAgeText(fetchedAt, empty, now = Date.now()) {
 // A label is written when its row is drawn, so on a tab left open it would
 // keep its draw-time age. This rewrites each one from its stored fetch time.
 function refreshCacheAges(now = Date.now()) {
-  for (const el of document.querySelectorAll("[data-fetched-at]")) {
+  for (const el of document.querySelectorAll(
+    ".amz-price-checker-age[data-fetched-at], .amz-price-checker-display[data-fetched-at]",
+  )) {
     el.textContent = cacheAgeText(
       Number(el.dataset.fetchedAt),
       el.dataset.ageEmpty === "true",
@@ -645,13 +647,15 @@ async function init() {
     setTimeout(() => indicator.remove(), 500);
   }, 3000);
 
+  // Before the first scan, which rethrows a row's error: a throw there
+  // must not leave every cached label stuck at its draw-time age.
+  startCacheAgeRefresh();
+
   // Process initial items
   await processVisibleItems();
 
   // Set up observer for lazy loaded items
   observeWishlist();
-
-  startCacheAgeRefresh();
 
   // Also process on scroll (backup for lazy loading)
   let scrollTimeout;
