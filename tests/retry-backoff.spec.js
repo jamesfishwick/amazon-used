@@ -513,7 +513,10 @@ async function runExtractFailureTier(reporter) {
 // chrome.tabs. Timers are scaled 1000x down so the 30s tab timeout and the
 // backoff sleeps take milliseconds, in the same order. Scenario delays
 // (loadMs, and any wait inside reply) are in those scaled milliseconds.
+// `scenario.store` backs chrome.storage.local; pass the same object to two
+// loads to model a service worker that restarted with its storage intact.
 function loadBackground(scenario) {
+  const store = scenario.store || {};
   const created = [];
   const removed = [];
   const sent = [];
@@ -564,6 +567,25 @@ function loadBackground(scenario) {
       },
       sendMessage: () => {},
     },
+    storage: {
+      local: {
+        get: async (keys) => {
+          if (scenario.storageFails) throw new Error("storage unavailable");
+          const wanted = keys === null ? Object.keys(store) : [].concat(keys);
+          const out = {};
+          for (const k of wanted) if (k in store) out[k] = structuredClone(store[k]);
+          return out;
+        },
+        set: async (items) => {
+          if (scenario.storageFails) throw new Error("storage unavailable");
+          for (const [k, v] of Object.entries(items)) store[k] = structuredClone(v);
+        },
+        remove: async (keys) => {
+          if (scenario.storageFails) throw new Error("storage unavailable");
+          for (const k of [].concat(keys)) delete store[k];
+        },
+      },
+    },
   };
 
   const sandbox = {
@@ -581,12 +603,12 @@ function loadBackground(scenario) {
   const bgFile = path.join(ROOT, "src", "background.js");
   vm.runInContext(fs.readFileSync(bgFile, "utf8"), context, { filename: bgFile });
 
-  const fetchPrices = (asin) =>
+  const fetchPrices = (asin, extra = {}) =>
     new Promise((resolve) => {
-      onMessage({ action: "fetchPrices", asin, productType: "book" }, null, resolve);
+      onMessage({ action: "fetchPrices", asin, productType: "book", ...extra }, null, resolve);
     });
   const read = (name) => vm.runInContext(name, context);
-  return { fetchPrices, created, removed, sent, updatedListeners, read };
+  return { fetchPrices, created, removed, sent, updatedListeners, read, store };
 }
 
 async function runBackgroundTier(reporter) {
@@ -749,6 +771,208 @@ async function runBackgroundTier(reporter) {
       `created=${bg.created.length} removed=${JSON.stringify(bg.removed)}`,
     );
   }
+
+  await runOfferCacheCases(reporter);
+}
+
+async function runOfferCacheCases(reporter) {
+  const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+  const found = { reply: async () => ({ success: true, offers: [offer] }) };
+  const HOUR_MS = 60 * 60 * 1000;
+  const prefix = loadBackground(found).read("OFFER_CACHE_PREFIX");
+  const key = (asin) => `${prefix}${asin}`;
+
+  {
+    const bg = loadBackground(found);
+    const first = await bg.fetchPrices("B0CACHE001");
+    const second = await bg.fetchPrices("B0CACHE001");
+    reporter.expect(
+      "a second fetch inside the TTL is served from the cache with no tab",
+      first?.success === true &&
+        first.cached === false &&
+        second?.success === true &&
+        second.cached === true &&
+        second.attempts === 0 &&
+        second.prices[0]?.totalPrice === 8.49 &&
+        bg.created.length === 1,
+      `first=${JSON.stringify(first)} second=${JSON.stringify(second)} tabs=${bg.created.length}`,
+    );
+    reporter.expect(
+      "the cache lifetime is 6 hours",
+      bg.read("OFFER_CACHE_TTL_MS") === 6 * HOUR_MS,
+      `ttl=${bg.read("OFFER_CACHE_TTL_MS")}`,
+    );
+
+    // A restarted service worker keeps chrome.storage.local.
+    const restarted = loadBackground({ ...found, store: bg.store });
+    const third = await restarted.fetchPrices("B0CACHE001");
+    reporter.expect(
+      "a restarted service worker still serves the cached offers",
+      third?.cached === true && restarted.created.length === 0,
+      `res=${JSON.stringify(third)} tabs=${restarted.created.length}`,
+    );
+
+    const other = await restarted.fetchPrices("B0CACHE002");
+    reporter.expect(
+      "another book's cache entry does not answer for this one",
+      other?.cached === false && restarted.created.length === 1,
+      `res=${JSON.stringify(other)} tabs=${restarted.created.length}`,
+    );
+  }
+
+  {
+    const store = {};
+    let calls = 0;
+    const bg = loadBackground({
+      store,
+      reply: async () => ({ success: true, offers: [{ ...offer, totalPrice: ++calls }] }),
+    });
+    await bg.fetchPrices("B0CACHE003");
+    const res = await bg.fetchPrices("B0CACHE003", { fresh: true });
+    reporter.expect(
+      "fresh (Rescan) skips the cache, opens a tab, and rewrites the entry",
+      res?.success === true &&
+        res.cached === false &&
+        res.prices[0]?.totalPrice === 2 &&
+        bg.created.length === 2 &&
+        store[key("B0CACHE003")]?.offers[0]?.totalPrice === 2,
+      `res=${JSON.stringify(res)} entry=${JSON.stringify(store[key("B0CACHE003")])}`,
+    );
+  }
+
+  for (const [label, ageMs] of [
+    ["an entry just past 6 hours", 6 * HOUR_MS + 1],
+    ["an entry dated in the future (clock moved back)", -HOUR_MS],
+  ]) {
+    const store = {
+      [key("B0CACHE004")]: { offers: [{ ...offer, totalPrice: 1 }], fetchedAt: Date.now() - ageMs },
+    };
+    const bg = loadBackground({ ...found, store });
+    const res = await bg.fetchPrices("B0CACHE004");
+    reporter.expect(
+      `${label} is refetched and replaced`,
+      res?.cached === false &&
+        res.prices[0]?.totalPrice === 8.49 &&
+        bg.created.length === 1 &&
+        store[key("B0CACHE004")]?.offers[0]?.totalPrice === 8.49,
+      `res=${JSON.stringify(res)} entry=${JSON.stringify(store[key("B0CACHE004")])}`,
+    );
+  }
+
+  {
+    const store = {
+      [key("B0CACHE008")]: {
+        offers: [{ ...offer, totalPrice: 1 }],
+        fetchedAt: Date.now() - (6 * HOUR_MS - 60_000),
+      },
+    };
+    const bg = loadBackground({ ...found, store });
+    const res = await bg.fetchPrices("B0CACHE008");
+    reporter.expect(
+      "an entry a minute short of 6 hours is still served from the cache",
+      res?.cached === true && res.prices[0]?.totalPrice === 1 && bg.created.length === 0,
+      `res=${JSON.stringify(res)} tabs=${bg.created.length}`,
+    );
+  }
+
+  {
+    const fetchedAt = Date.now() - HOUR_MS;
+    const store = { [key("B0CACHE009")]: { offers: [offer], fetchedAt } };
+    const bg = loadBackground({ ...found, store });
+    await bg.fetchPrices("B0CACHE009");
+    reporter.expect(
+      "a cache hit does not extend the entry's lifetime",
+      store[key("B0CACHE009")]?.fetchedAt === fetchedAt,
+      JSON.stringify(store[key("B0CACHE009")]),
+    );
+  }
+
+  {
+    const fetchedAt = Date.now() - HOUR_MS;
+    const store = { [key("B0CACHE010")]: { offers: [offer], fetchedAt } };
+    const bg = loadBackground({
+      reply: async () => ({ success: false, reason: "robot-check" }),
+      store,
+    });
+    const res = await bg.fetchPrices("B0CACHE010", { fresh: true });
+    reporter.expect(
+      "a failed Rescan keeps the last good cache entry",
+      res?.success === false && store[key("B0CACHE010")]?.fetchedAt === fetchedAt,
+      `res=${JSON.stringify(res)} entry=${JSON.stringify(store[key("B0CACHE010")])}`,
+    );
+  }
+
+  {
+    // An entry written under an older key version has an older offer shape.
+    const store = { "offers:B0CACHE011": { offers: [{ total: 1 }], fetchedAt: Date.now() } };
+    const bg = loadBackground({ ...found, store });
+    const res = await bg.fetchPrices("B0CACHE011");
+    reporter.expect(
+      "an entry under an older cache version is never served",
+      prefix !== "offers:" && res?.cached === false && bg.created.length === 1,
+      `prefix=${prefix} res=${JSON.stringify(res)}`,
+    );
+  }
+
+  {
+    const store = {};
+    const bg = loadBackground({ reply: async () => ({ success: true, offers: [] }), store });
+    await bg.fetchPrices("B0CACHE005");
+    const res = await bg.fetchPrices("B0CACHE005");
+    reporter.expect(
+      "a confirmed no-sellers result is cached too",
+      res?.cached === true && res.prices.length === 0 && bg.created.length === 1,
+      `res=${JSON.stringify(res)} tabs=${bg.created.length}`,
+    );
+  }
+
+  {
+    const store = {};
+    const bg = loadBackground({
+      reply: async () => ({ success: false, reason: "robot-check" }),
+      store,
+    });
+    await bg.fetchPrices("B0CACHE006");
+    reporter.expect(
+      "a failed fetch writes nothing to the cache",
+      Object.keys(store).length === 0,
+      JSON.stringify(store),
+    );
+  }
+
+  {
+    const bg = loadBackground({ ...found, storageFails: true });
+    const res = await bg.fetchPrices("B0CACHE007");
+    reporter.expect(
+      "a storage error falls through to a real fetch",
+      res?.success === true && res.cached === false && bg.created.length === 1,
+      `res=${JSON.stringify(res)} tabs=${bg.created.length}`,
+    );
+  }
+
+  {
+    const now = Date.now();
+    const store = {
+      [key("B0OLD00001")]: { offers: [offer], fetchedAt: now - 7 * HOUR_MS },
+      [key("B0JUNK0001")]: { offers: "not an array", fetchedAt: now },
+      [key("B0NEW00001")]: { offers: [offer], fetchedAt: now - HOUR_MS },
+      "offers:B0OLDSHAPE": { offers: [{ total: 1 }], fetchedAt: now },
+      unrelated: { fetchedAt: 0 },
+    };
+    loadBackground({ ...found, store });
+    for (let i = 0; i < 20 && key("B0OLD00001") in store; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    reporter.expect(
+      "startup prunes expired, malformed and old-version entries, keeping fresh and unrelated keys",
+      !(key("B0OLD00001") in store) &&
+        !(key("B0JUNK0001") in store) &&
+        !("offers:B0OLDSHAPE" in store) &&
+        key("B0NEW00001") in store &&
+        "unrelated" in store,
+      JSON.stringify(Object.keys(store)),
+    );
+  }
 }
 
 async function runContentTier(reporter) {
@@ -766,7 +990,11 @@ async function runContentTier(reporter) {
       window.chrome = {
         runtime: {
           id: "test-harness",
-          onMessage: { addListener: () => {} },
+          onMessage: {
+            addListener: (cb) => {
+              window.__onMessage = cb;
+            },
+          },
           sendMessage: async () => {
             window.__fetchCalls++;
             return window.__nextResponses.shift();
@@ -906,6 +1134,151 @@ async function runContentTier(reporter) {
       "extension dying mid-fetch clears the spinner and shows the reload notice",
       !midFetch.spinner && midFetch.reloadNotice,
       JSON.stringify(midFetch),
+    );
+
+    const rescan = await page.evaluate(async () => {
+      window.chrome.runtime.id = "test-harness";
+      const items = findWishlistItems();
+      // Every row has been through an earlier scan on this page.
+      for (const item of items) processedASINs.add(extractASIN(item));
+      const sent = [];
+      const original = window.chrome.runtime.sendMessage;
+      window.chrome.runtime.sendMessage = async (msg) => {
+        sent.push(msg);
+        return original(msg);
+      };
+      const scan = () =>
+        new Promise((resolve) => window.__onMessage({ action: "scanWishlist" }, null, resolve));
+
+      // An ordinary scan of one row may use the cache.
+      processedASINs.delete(extractASIN(items[0]));
+      window.__nextResponses.push({ success: true, prices: [], attempts: 1 });
+      await processWishlistItem(items[0]);
+      const plainFresh = sent.splice(0).map((m) => m.fresh);
+      const noSellersText = items[0].querySelector(".amz-price-checker-display")?.textContent || "";
+
+      // The automatic scan (init, scroll, lazy-load observer) calls this with no options.
+      for (const item of items) processedASINs.delete(extractASIN(item));
+      for (const _ of items)
+        window.__nextResponses.push({ success: true, prices: [], attempts: 1 });
+      const autoCounts = await processVisibleItems();
+      const autoFresh = sent.splice(0).map((m) => m.fresh);
+
+      isProcessing = true;
+      const busy = await scan();
+      const keptWhileBusy = items.every((item) => processedASINs.has(extractASIN(item)));
+      isProcessing = false;
+
+      for (const _ of items) {
+        window.__nextResponses.push({
+          success: true,
+          prices: [{ type: "Used", condition: "Good", price: 3.25, totalPrice: 3.25 }],
+          attempts: 1,
+        });
+      }
+      const done = await scan();
+      const doneFresh = sent.splice(0).map((m) => m.fresh);
+      const shown = items.map(
+        (item) =>
+          item.querySelector(".amz-price-checker-display")?.textContent.includes("$3.25") === true,
+      );
+
+      for (const _ of items) {
+        window.__nextResponses.push({ success: false, reason: "robot-check", attempts: 1 });
+      }
+      const allFailed = await scan();
+      const retrySent = sent.length;
+      items[0].querySelector(".amz-price-checker-retry").click();
+      for (let i = 0; i < 100 && sent.length === retrySent; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      const retryFresh = sent[retrySent]?.fresh;
+      // Let the Retry finish so it can't leak into the next case.
+      for (let i = 0; i < 100 && !items[0].querySelector(".amz-price-checker-failure"); i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      window.chrome.runtime.sendMessage = original;
+      return {
+        plainFresh,
+        noSellersText,
+        autoCounts,
+        autoFresh,
+        allFailed,
+        retryFresh,
+        busy,
+        keptWhileBusy,
+        done,
+        rows: items.length,
+        fresh: doneFresh,
+        shown,
+      };
+    });
+    reporter.expect(
+      "an ordinary scan asks for fresh:false, so the cache can answer",
+      JSON.stringify(rescan.plainFresh) === "[false]",
+      JSON.stringify(rescan.plainFresh),
+    );
+    reporter.expect(
+      "the automatic page scan asks for fresh:false on every row and counts them",
+      rescan.autoFresh.length === rescan.rows &&
+        rescan.autoFresh.every((f) => f === false) &&
+        rescan.autoCounts?.fetched === rescan.rows &&
+        rescan.autoCounts.failed === 0,
+      JSON.stringify({ autoFresh: rescan.autoFresh, autoCounts: rescan.autoCounts }),
+    );
+    reporter.expect(
+      "a confirmed no-sellers result reads as no sellers, not as a failed fetch",
+      rescan.noSellersText.includes("No other sellers") && !/unable/i.test(rescan.noSellersText),
+      JSON.stringify(rescan.noSellersText),
+    );
+    reporter.expect(
+      "Rescan where every refetch fails reports failure, not a scan count",
+      rescan.allFailed?.success === false && /All 2 refetch/.test(rescan.allFailed.error),
+      JSON.stringify(rescan.allFailed),
+    );
+    reporter.expect(
+      "Retry skips the offer cache, so a failed Rescan is never answered by the old entry",
+      rescan.retryFresh === true,
+      JSON.stringify(rescan.retryFresh),
+    );
+    reporter.expect(
+      "Rescan during a running scan refuses and leaves the processed rows alone",
+      rescan.busy?.success === false &&
+        /already running/.test(rescan.busy.error) &&
+        rescan.keptWhileBusy,
+      JSON.stringify(rescan.busy),
+    );
+    reporter.expect(
+      "Rescan refetches every already-scanned row with fresh:true and redraws it",
+      rescan.done?.success === true &&
+        rescan.done.fetched === rescan.rows &&
+        rescan.done.failed === 0 &&
+        rescan.rows === 2 &&
+        rescan.fresh.length === rescan.rows &&
+        rescan.fresh.every((f) => f === true) &&
+        rescan.shown.every(Boolean),
+      JSON.stringify(rescan),
+    );
+
+    const thrown = await page.evaluate(async () => {
+      const original = processWishlistItem;
+      processWishlistItem = async () => {
+        throw new Error("render blew up");
+      };
+      let error = "";
+      try {
+        await processVisibleItems();
+      } catch (e) {
+        error = e.message;
+      }
+      processWishlistItem = original;
+      return { error, stuck: isProcessing };
+    });
+    reporter.expect(
+      "a row that throws still releases the scan lock, so Rescan isn't blocked for good",
+      thrown.error === "render blew up" && thrown.stuck === false,
+      JSON.stringify(thrown),
     );
   } finally {
     await browser.close();
