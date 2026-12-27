@@ -1,0 +1,89 @@
+{
+  "description": "amazon.com books for checking offer extraction against live pages. Every tag appears at least once. offersSeen counts the new and used offers among the pinned offer and the first page of the all-offers panel on the checked date.",
+  "books": [
+    {
+      "asin": "1808502086",
+      "tag": "new_only",
+      "title": "The Bible Made Simple - LARGE PRINT",
+      "format": "paperback",
+      "url": "https://www.amazon.com/dp/1808502086",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 1,
+        "used": 0
+      }
+    },
+    {
+      "asin": "0374157359",
+      "tag": "hardcover",
+      "title": "The Dawn of Everything",
+      "format": "hardcover",
+      "url": "https://www.amazon.com/dp/0374157359",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 1,
+        "used": 10
+      }
+    },
+    {
+      "asin": "1988964490",
+      "tag": "paperback",
+      "title": "Uncertain Sons and Other Stories",
+      "format": "paperback",
+      "url": "https://www.amazon.com/dp/1988964490",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 7,
+        "used": 4
+      }
+    },
+    {
+      "asin": "0262548712",
+      "tag": "paperback",
+      "title": "Moral Codes",
+      "format": "paperback",
+      "url": "https://www.amazon.com/dp/0262548712",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 6,
+        "used": 5
+      }
+    },
+    {
+      "asin": "0553573403",
+      "tag": "mass_market",
+      "title": "A Game of Thrones",
+      "format": "mass_market",
+      "url": "https://www.amazon.com/dp/0553573403",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 0,
+        "used": 10
+      }
+    },
+    {
+      "asin": "0143127799",
+      "tag": "used",
+      "title": "The Sense of Style",
+      "format": "paperback",
+      "url": "https://www.amazon.com/dp/0143127799",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 1,
+        "used": 10
+      }
+    },
+    {
+      "asin": "0553386794",
+      "tag": "used",
+      "title": "A Game of Thrones",
+      "format": "paperback",
+      "url": "https://www.amazon.com/dp/0553386794",
+      "checked": "2026-12-27",
+      "offersSeen": {
+        "new": 1,
+        "used": 10
+      }
+    }
+  ]
+}

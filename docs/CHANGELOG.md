@@ -16,6 +16,7 @@ Entries are only added from the git record — nothing is back-filled from memor
 - Per-ASIN offer cache (#25, Milestone C). `background.js` keeps each book's successful offer result in `chrome.storage.local` for 6 hours, so a second scan inside that window opens no hidden tab for it. A confirmed "no other sellers" result is cached too. A failed fetch is never cached, and Retry skips the cache, so Retry always reaches Amazon. An entry past 6 hours, or dated in the future, is refetched. The cache key carries a version, and the service worker drops stale and older-version entries each time it starts. A storage error counts as a cache miss. No new permission: the manifest already asked for `storage`.
 - A price served from the offer cache now shows how old it is, as "Prices as of 2h ago. Rescan to refresh." at the bottom of the price box, and a cached no-sellers result reads "No other sellers as of 45m ago". A live fetch shows no age. (#39)
 - The cache age on each row stays current while the wishlist tab is open. It is rewritten every minute and whenever the tab comes back into view. Past the 6-hour cache limit, a price reads, for example, "Prices from 7h ago may be out of date. Rescan to refresh." (#42)
+- `tests/fixtures/benchmark-asins.json`: seven amazon.com books for checking offer extraction against live pages, one or more for each of `new_only`, `used`, `hardcover`, `paperback` and `mass_market`, each checked live on 2026-12-27. (#26)
 
 ### Changed
 
