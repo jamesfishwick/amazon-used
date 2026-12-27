@@ -903,6 +903,22 @@ async function runOfferCacheCases(reporter) {
   }
 
   {
+    const fetchedAt = Date.now() - 2 * HOUR_MS;
+    const store = { [key("B0CACHE012")]: { offers: [offer], fetchedAt } };
+    const bg = loadBackground({ ...found, store });
+    const hit = await bg.fetchPrices("B0CACHE012");
+    const live = await bg.fetchPrices("B0CACHE012", { fresh: true });
+    reporter.expect(
+      "a cache hit reports when it was fetched, and a live fetch reports no time",
+      hit?.cached === true &&
+        hit.fetchedAt === fetchedAt &&
+        live?.cached === false &&
+        !("fetchedAt" in live),
+      `hit=${JSON.stringify(hit)} live=${JSON.stringify(live)}`,
+    );
+  }
+
+  {
     // An entry written under an older key version has an older offer shape.
     const store = { "offers:B0CACHE011": { offers: [{ total: 1 }], fetchedAt: Date.now() } };
     const bg = loadBackground({ ...found, store });
@@ -1259,6 +1275,70 @@ async function runContentTier(reporter) {
         rescan.fresh.every((f) => f === true) &&
         rescan.shown.every(Boolean),
       JSON.stringify(rescan),
+    );
+
+    const aged = await page.evaluate(async () => {
+      const HOUR_MS = 60 * 60 * 1000;
+      const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
+      const render = async (response) => {
+        const item = findWishlistItems()[0];
+        processedASINs.delete(extractASIN(item));
+        window.__nextResponses.push(response);
+        await processWishlistItem(item);
+        const display = item.querySelector(".amz-price-checker-display");
+        return {
+          text: display?.textContent || "",
+          label: display?.querySelector(".amz-price-checker-age")?.textContent ?? null,
+        };
+      };
+      const now = Date.now();
+      return {
+        cached: await render({
+          success: true,
+          prices: [offer],
+          attempts: 0,
+          cached: true,
+          fetchedAt: now - 2 * HOUR_MS - 60000,
+        }),
+        live: await render({ success: true, prices: [offer], attempts: 1, cached: false }),
+        noTime: await render({ success: true, prices: [offer], attempts: 0, cached: true }),
+        cachedEmpty: await render({
+          success: true,
+          prices: [],
+          attempts: 0,
+          cached: true,
+          fetchedAt: now - 45 * 60000,
+        }),
+        ages: [
+          formatCacheAge(now - 59000, now),
+          formatCacheAge(now - 59 * 60000, now),
+          formatCacheAge(now - 60 * 60000, now),
+          formatCacheAge(now - (6 * HOUR_MS - 1), now),
+          formatCacheAge(now + 60000, now),
+        ],
+      };
+    });
+    reporter.expect(
+      "a cached price shows how long ago it was fetched",
+      aged.cached.text.includes("$4.50") &&
+        aged.cached.label === "Prices as of 2h ago. Rescan to refresh.",
+      JSON.stringify(aged.cached),
+    );
+    reporter.expect(
+      "a live price, or a cached one with no fetch time, shows no age",
+      aged.live.label === null && aged.noTime.label === null && aged.live.text.includes("$4.50"),
+      JSON.stringify({ live: aged.live, noTime: aged.noTime }),
+    );
+    reporter.expect(
+      "a cached no-sellers result says how old it is, never 'right now'",
+      aged.cachedEmpty.text === "No other sellers as of 45m ago",
+      JSON.stringify(aged.cachedEmpty),
+    );
+    reporter.expect(
+      "the age reads in minutes under an hour, whole hours after, and never negative",
+      JSON.stringify(aged.ages) ===
+        JSON.stringify(["under a minute", "59m", "1h", "5h", "under a minute"]),
+      JSON.stringify(aged.ages),
     );
 
     const thrown = await page.evaluate(async () => {
