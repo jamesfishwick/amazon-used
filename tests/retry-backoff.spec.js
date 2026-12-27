@@ -429,6 +429,60 @@ async function runExtractFailureTier(reporter) {
       JSON.stringify(digitalSmall),
     );
 
+    // The message alone waits out the grace period, so 500ms steps let the
+    // pinned offer land at 1.6s, after a 1s grace would have ended.
+    const latePinned = await extractOn(ctx, base, "offers-no-sellers-pinned-late.html", {
+      stepMs: 500,
+      steps: 10,
+    });
+    reporter.expect(
+      "pinned offer rendering after the 'no other sellers' text -> still returned",
+      latePinned?.success === true &&
+        latePinned.offers.length === 1 &&
+        latePinned.offers[0].price === 19.99,
+      JSON.stringify(latePinned),
+    );
+
+    const noSellersFast = await extractOn(ctx, base, "offers-no-sellers.html", {
+      stepMs: 500,
+      steps: 7,
+    });
+    reporter.expect(
+      "'no other sellers' alone -> empty success once the 2s grace ends, well before the timeout",
+      noSellersFast?.success === true && noSellersFast.offers.length === 0,
+      JSON.stringify(noSellersFast),
+    );
+
+    const noSellersLate = await extractOn(ctx, base, "offers-no-sellers-late.html", {
+      stepMs: 1000,
+      steps: 22,
+    });
+    reporter.expect(
+      "'no other sellers' first seen inside the last 2s -> retryable failure, not an empty success",
+      noSellersLate?.success === false && noSellersLate.reason === "offers-empty-after-timeout",
+      JSON.stringify(noSellersLate),
+    );
+
+    const realFast = await extractOn(ctx, base, "offers-0374157359.html", {
+      stepMs: 500,
+      steps: 2,
+    });
+    reporter.expect(
+      "large panel with offers -> resolves within 1s instead of waiting for the timeout",
+      realFast?.success === true && realFast.offers.length > 0,
+      JSON.stringify(realFast?.success),
+    );
+
+    const streaming = await extractOn(ctx, base, "offers-streaming.html", {
+      stepMs: 500,
+      steps: 10,
+    });
+    reporter.expect(
+      "small first render -> waits for the streamed offers instead of reading one",
+      streaming?.success === true && streaming.offers.length === 7,
+      JSON.stringify(streaming?.offers?.length),
+    );
+
     const unreadablePinned = await extractOn(ctx, base, "offers-no-sellers-unreadable-pinned.html");
     reporter.expect(
       "'no other sellers' beside an unreadable pinned offer -> reason 'offers-unparsed'",
@@ -438,8 +492,8 @@ async function runExtractFailureTier(reporter) {
 
     const panelEmpty = await extractOn(ctx, base, "offers-panel-empty.html");
     reporter.expect(
-      "panel shell with an empty offer list -> retryable reason 'offers-panel-empty'",
-      panelEmpty?.success === false && panelEmpty.reason === "offers-panel-empty",
+      "panel shell with an empty offer list waits, then 'offers-empty-after-timeout'",
+      panelEmpty?.success === false && panelEmpty.reason === "offers-empty-after-timeout",
       JSON.stringify(panelEmpty),
     );
 
@@ -591,13 +645,6 @@ async function runBackgroundTier(reporter) {
       reasonPrefix: "extract-failed: offers-all-digital",
       attempts: 1,
       tabs: 1,
-    },
-    {
-      label: "empty offer list is retried",
-      scenario: { reply: async () => ({ success: false, reason: "offers-panel-empty" }) },
-      reasonPrefix: "extract-failed: offers-panel-empty",
-      attempts: 3,
-      tabs: 3,
     },
     {
       label: "reply with no offers array",
@@ -766,15 +813,13 @@ async function runContentTier(reporter) {
       unreachable: failureHint("message-error: Could not establish connection"),
       digital: failureHint("extract-failed: offers-all-digital"),
       malformed: failureHint("message-error: malformed response"),
-      empty: failureHint("extract-failed: offers-panel-empty"),
     }));
     reporter.expect(
       "a connection failure blames the extension link, not Amazon's page",
       hints.unreachable.includes("could not reach") &&
         hints.digital.includes("digital editions") &&
         hints.malformed.includes("Reload this page") &&
-        !hints.malformed.includes("could not reach") &&
-        hints.empty.includes("still empty"),
+        !hints.malformed.includes("could not reach"),
       JSON.stringify(hints),
     );
     reporter.expect(

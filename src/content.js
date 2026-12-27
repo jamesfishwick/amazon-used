@@ -262,9 +262,6 @@ function failureHint(reason) {
   if (reason.includes("offers-all-digital")) {
     return "Amazon lists only digital editions here, which this extension skips.";
   }
-  if (reason.includes("offers-panel-empty")) {
-    return "Amazon's offer list was still empty. Press Retry in a moment.";
-  }
   if (reason.includes("timeout")) return "Amazon's offer page took too long to load.";
   // These two mean the page answered, so the page script is likely stale.
   if (reason.includes("malformed response") || reason.includes("no response")) {

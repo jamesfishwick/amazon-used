@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Amazon.com</title></head>
+  <body>
+    <!-- One offer renders in a small panel, then six cheaper offers stream in
+         a second later and push the panel past the 2000-character gate. -->
+    <div id="all-offers-display">
+      <div id="aod-offer-list">
+        <div id="aod-offer">
+          <div id="aod-offer-heading">Used - Good</div>
+          <span class="a-price"><span class="a-offscreen">$30.00</span></span>
+          <div id="aod-offer-soldBy">Seller A</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(() => {
+        const list = document.getElementById("aod-offer-list");
+        for (let i = 0; i < 6; i++) {
+          const offer = document.createElement("div");
+          offer.id = "aod-offer";
+          offer.innerHTML =
+            '<div id="aod-offer-heading">Used - Acceptable</div>' +
+            '<span class="a-price"><span class="a-offscreen">$' + (5 + i) + '.00</span></span>' +
+            '<div id="aod-offer-soldBy">Seller ' + i + " " + ".".repeat(200) + "</div>";
+          list.appendChild(offer);
+        }
+      }, 1000);
+    </script>
+  </body>
+</html>
