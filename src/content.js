@@ -176,9 +176,9 @@ function formatCacheAge(fetchedAt, now = Date.now()) {
   return `${Math.floor(minutes / 60)}h`;
 }
 
-// Function to display price info on wishlist item
 // `cachedAt` is the fetch time of a result served from the offer cache, or
-// null for a live fetch, which gets no age label.
+// null when there is none to show (a live fetch, or a cached result with no
+// fetch time). A null `cachedAt` gets no age label.
 function displayPriceInfo(
   item,
   prices,

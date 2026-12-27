@@ -1302,6 +1302,13 @@ async function runContentTier(reporter) {
         }),
         live: await render({ success: true, prices: [offer], attempts: 1, cached: false }),
         noTime: await render({ success: true, prices: [offer], attempts: 0, cached: true }),
+        liveWithTime: await render({
+          success: true,
+          prices: [offer],
+          attempts: 1,
+          cached: false,
+          fetchedAt: now - 2 * HOUR_MS,
+        }),
         cachedEmpty: await render({
           success: true,
           prices: [],
@@ -1326,8 +1333,11 @@ async function runContentTier(reporter) {
     );
     reporter.expect(
       "a live price, or a cached one with no fetch time, shows no age",
-      aged.live.label === null && aged.noTime.label === null && aged.live.text.includes("$4.50"),
-      JSON.stringify({ live: aged.live, noTime: aged.noTime }),
+      aged.live.label === null &&
+        aged.noTime.label === null &&
+        aged.liveWithTime.label === null &&
+        aged.live.text.includes("$4.50"),
+      JSON.stringify({ live: aged.live, noTime: aged.noTime, liveWithTime: aged.liveWithTime }),
     );
     reporter.expect(
       "a cached no-sellers result says how old it is, never 'right now'",
