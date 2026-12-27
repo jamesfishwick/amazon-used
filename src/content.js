@@ -186,7 +186,8 @@ function displayPriceInfo(
   if (isLoading) {
     display.innerHTML = "⏳ Checking all prices...";
   } else if (prices.length === 0) {
-    display.innerHTML = "❌ Unable to fetch additional prices";
+    // An empty success only comes from Amazon's "no other sellers" page.
+    display.textContent = "No other sellers right now";
   } else {
     const lowestPrice = prices[0];
     const wishlistPrice = extractPrice(item.getAttribute("data-price"));
@@ -327,7 +328,9 @@ function displayPriceFailure(item, reason, asin, _productType, _currentFormat) {
     retryButton.disabled = true;
     retryButton.textContent = "Retrying...";
     processedASINs.delete(asin);
-    processWishlistItem(item)
+    // A failed Rescan leaves the older cache entry in place, and Retry
+    // must not answer with it.
+    processWishlistItem(item, { fresh: true })
       .catch((error) => {
         console.error(`Retry failed for ${asin}:`, error);
       })
@@ -400,14 +403,15 @@ function analyzeWishlistItem(item) {
 }
 
 // Function to process a single wishlist item
-// `fresh` skips the background's offer cache (Rescan).
+// `fresh` skips the background's offer cache (Rescan, Retry). Resolves to
+// "fetched", "failed" or "skipped" so a scan can report real counts.
 async function processWishlistItem(item, { fresh = false } = {}) {
   // Check if extension context is still valid before processing
   if (!isExtensionContextValid()) {
     if (DEBUG_MODE) {
       console.warn("Extension context invalidated - stopping item processing");
     }
-    return;
+    return "skipped";
   }
 
   const asin = extractASIN(item);
@@ -415,12 +419,12 @@ async function processWishlistItem(item, { fresh = false } = {}) {
     if (DEBUG_MODE) {
       console.log("No ASIN found for item");
     }
-    return;
+    return "skipped";
   }
 
   // Skip if already processed
   if (processedASINs.has(asin)) {
-    return;
+    return "skipped";
   }
 
   processedASINs.add(asin);
@@ -433,7 +437,7 @@ async function processWishlistItem(item, { fresh = false } = {}) {
     if (DEBUG_MODE) {
       console.log(`Skipping non-book item: "${title}" (ASIN: ${asin})`);
     }
-    return;
+    return "skipped";
   }
 
   if (DEBUG_MODE) {
@@ -450,7 +454,7 @@ async function processWishlistItem(item, { fresh = false } = {}) {
     // would strand a spinner with nothing to click.
     item.querySelector(".amz-price-checker-display")?.remove();
     showExtensionReloadedMessage();
-    return;
+    return "failed";
   }
 
   if (result.ok) {
@@ -458,50 +462,55 @@ async function processWishlistItem(item, { fresh = false } = {}) {
     if (DEBUG_MODE && result.prices.length > 0) {
       console.log(`Found ${result.prices.length} prices for "${title}":`, result.prices);
     }
-  } else {
-    displayPriceFailure(item, result.reason, asin, productType, currentFormat);
+    return "fetched";
   }
+  displayPriceFailure(item, result.reason, asin, productType, currentFormat);
+  return "failed";
 }
 
-// Function to process all visible wishlist items. Returns false when a scan
-// was already running, so a caller can tell nothing new was started.
+// Function to process all visible wishlist items. Resolves to null when a
+// scan was already running, otherwise to { fetched, failed } row counts.
 async function processVisibleItems({ fresh = false } = {}) {
-  if (isProcessing) return false;
+  if (isProcessing) return null;
 
   isProcessing = true;
-  const items = findWishlistItems();
+  const counts = { fetched: 0, failed: 0 };
+  // One throw must not leave isProcessing set, or every later Rescan would
+  // report a scan that is not running.
+  try {
+    const items = findWishlistItems();
 
-  if (items.length === 0) {
+    if (items.length === 0) {
+      if (DEBUG_MODE) {
+        console.log("No wishlist items found");
+      }
+      return counts;
+    }
+
     if (DEBUG_MODE) {
-      console.log("No wishlist items found");
+      console.log(`Processing ${items.length} wishlist items...`);
     }
+
+    for (let i = 0; i < items.length; i += BATCH_SIZE) {
+      const batch = items.slice(i, i + BATCH_SIZE);
+      const outcomes = await Promise.all(batch.map((item) => processWishlistItem(item, { fresh })));
+      for (const outcome of outcomes) {
+        if (outcome in counts) counts[outcome]++;
+      }
+
+      // Delay between batches
+      if (i + BATCH_SIZE < items.length) {
+        await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ITEMS));
+      }
+    }
+
+    if (DEBUG_MODE) {
+      console.log("Finished processing visible items");
+    }
+    return counts;
+  } finally {
     isProcessing = false;
-    return true;
   }
-
-  if (DEBUG_MODE) {
-    console.log(`Processing ${items.length} wishlist items...`);
-  }
-
-  // Process items in batches
-  for (let i = 0; i < items.length; i += BATCH_SIZE) {
-    const batch = items.slice(i, i + BATCH_SIZE);
-
-    // Process batch in parallel
-    await Promise.all(batch.map((item) => processWishlistItem(item, { fresh })));
-
-    // Delay between batches
-    if (i + BATCH_SIZE < items.length) {
-      await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ITEMS));
-    }
-  }
-
-  isProcessing = false;
-
-  if (DEBUG_MODE) {
-    console.log("Finished processing visible items");
-  }
-  return true;
 }
 
 // Function to observe DOM changes for lazy loading
@@ -596,8 +605,15 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // Rescan refetches every row, so forget which ones this page already did.
     processedASINs.clear();
     processVisibleItems({ fresh: true })
-      .then(() => {
-        sendResponse({ success: true, itemsProcessed: processedASINs.size });
+      .then(({ fetched, failed }) => {
+        if (fetched === 0 && failed > 0) {
+          sendResponse({
+            success: false,
+            error: `All ${failed} refetch(es) failed. Each book on the page shows why.`,
+          });
+          return;
+        }
+        sendResponse({ success: true, fetched, failed });
       })
       .catch((error) => {
         sendResponse({ success: false, error: error.message });

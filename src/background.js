@@ -21,7 +21,11 @@ const NON_RETRYABLE_EXTRACT_REASONS = new Set([
 // refetched. Every fetch avoided is one less hidden tab Amazon can answer
 // with a CAPTCHA.
 const OFFER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const OFFER_CACHE_PREFIX = "offers:";
+// Bump the version when the offer shape changes. Startup prune drops every
+// entry under an older prefix, so old shapes are never served.
+const OFFER_CACHE_VERSION = 1;
+const OFFER_CACHE_PREFIX = `offers:v${OFFER_CACHE_VERSION}:`;
+const OFFER_CACHE_ANY_VERSION = "offers:";
 
 function _extractPrice(priceText) {
   if (!priceText) return null;
@@ -162,7 +166,9 @@ async function pruneOfferCache() {
     const all = await chrome.storage.local.get(null);
     const now = Date.now();
     const stale = Object.keys(all).filter(
-      (key) => key.startsWith(OFFER_CACHE_PREFIX) && !isFreshEntry(all[key], now),
+      (key) =>
+        key.startsWith(OFFER_CACHE_ANY_VERSION) &&
+        (!key.startsWith(OFFER_CACHE_PREFIX) || !isFreshEntry(all[key], now)),
     );
     if (stale.length > 0) await chrome.storage.local.remove(stale);
   } catch (error) {

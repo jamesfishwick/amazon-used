@@ -779,6 +779,8 @@ async function runOfferCacheCases(reporter) {
   const offer = { type: "Used", condition: "Good", price: 4.5, totalPrice: 8.49 };
   const found = { reply: async () => ({ success: true, offers: [offer] }) };
   const HOUR_MS = 60 * 60 * 1000;
+  const prefix = loadBackground(found).read("OFFER_CACHE_PREFIX");
+  const key = (asin) => `${prefix}${asin}`;
 
   {
     const bg = loadBackground(found);
@@ -833,8 +835,8 @@ async function runOfferCacheCases(reporter) {
         res.cached === false &&
         res.prices[0]?.totalPrice === 2 &&
         bg.created.length === 2 &&
-        store["offers:B0CACHE003"]?.offers[0]?.totalPrice === 2,
-      `res=${JSON.stringify(res)} entry=${JSON.stringify(store["offers:B0CACHE003"])}`,
+        store[key("B0CACHE003")]?.offers[0]?.totalPrice === 2,
+      `res=${JSON.stringify(res)} entry=${JSON.stringify(store[key("B0CACHE003")])}`,
     );
   }
 
@@ -843,7 +845,7 @@ async function runOfferCacheCases(reporter) {
     ["an entry dated in the future (clock moved back)", -HOUR_MS],
   ]) {
     const store = {
-      "offers:B0CACHE004": { offers: [{ ...offer, totalPrice: 1 }], fetchedAt: Date.now() - ageMs },
+      [key("B0CACHE004")]: { offers: [{ ...offer, totalPrice: 1 }], fetchedAt: Date.now() - ageMs },
     };
     const bg = loadBackground({ ...found, store });
     const res = await bg.fetchPrices("B0CACHE004");
@@ -852,8 +854,63 @@ async function runOfferCacheCases(reporter) {
       res?.cached === false &&
         res.prices[0]?.totalPrice === 8.49 &&
         bg.created.length === 1 &&
-        store["offers:B0CACHE004"]?.offers[0]?.totalPrice === 8.49,
-      `res=${JSON.stringify(res)} entry=${JSON.stringify(store["offers:B0CACHE004"])}`,
+        store[key("B0CACHE004")]?.offers[0]?.totalPrice === 8.49,
+      `res=${JSON.stringify(res)} entry=${JSON.stringify(store[key("B0CACHE004")])}`,
+    );
+  }
+
+  {
+    const store = {
+      [key("B0CACHE008")]: {
+        offers: [{ ...offer, totalPrice: 1 }],
+        fetchedAt: Date.now() - (6 * HOUR_MS - 60_000),
+      },
+    };
+    const bg = loadBackground({ ...found, store });
+    const res = await bg.fetchPrices("B0CACHE008");
+    reporter.expect(
+      "an entry a minute short of 6 hours is still served from the cache",
+      res?.cached === true && res.prices[0]?.totalPrice === 1 && bg.created.length === 0,
+      `res=${JSON.stringify(res)} tabs=${bg.created.length}`,
+    );
+  }
+
+  {
+    const fetchedAt = Date.now() - HOUR_MS;
+    const store = { [key("B0CACHE009")]: { offers: [offer], fetchedAt } };
+    const bg = loadBackground({ ...found, store });
+    await bg.fetchPrices("B0CACHE009");
+    reporter.expect(
+      "a cache hit does not extend the entry's lifetime",
+      store[key("B0CACHE009")]?.fetchedAt === fetchedAt,
+      JSON.stringify(store[key("B0CACHE009")]),
+    );
+  }
+
+  {
+    const fetchedAt = Date.now() - HOUR_MS;
+    const store = { [key("B0CACHE010")]: { offers: [offer], fetchedAt } };
+    const bg = loadBackground({
+      reply: async () => ({ success: false, reason: "robot-check" }),
+      store,
+    });
+    const res = await bg.fetchPrices("B0CACHE010", { fresh: true });
+    reporter.expect(
+      "a failed Rescan keeps the last good cache entry",
+      res?.success === false && store[key("B0CACHE010")]?.fetchedAt === fetchedAt,
+      `res=${JSON.stringify(res)} entry=${JSON.stringify(store[key("B0CACHE010")])}`,
+    );
+  }
+
+  {
+    // An entry written under an older key version has an older offer shape.
+    const store = { "offers:B0CACHE011": { offers: [{ total: 1 }], fetchedAt: Date.now() } };
+    const bg = loadBackground({ ...found, store });
+    const res = await bg.fetchPrices("B0CACHE011");
+    reporter.expect(
+      "an entry under an older cache version is never served",
+      prefix !== "offers:" && res?.cached === false && bg.created.length === 1,
+      `prefix=${prefix} res=${JSON.stringify(res)}`,
     );
   }
 
@@ -896,20 +953,22 @@ async function runOfferCacheCases(reporter) {
   {
     const now = Date.now();
     const store = {
-      "offers:B0OLD00001": { offers: [offer], fetchedAt: now - 7 * HOUR_MS },
-      "offers:B0JUNK0001": { offers: "not an array", fetchedAt: now },
-      "offers:B0NEW00001": { offers: [offer], fetchedAt: now - HOUR_MS },
+      [key("B0OLD00001")]: { offers: [offer], fetchedAt: now - 7 * HOUR_MS },
+      [key("B0JUNK0001")]: { offers: "not an array", fetchedAt: now },
+      [key("B0NEW00001")]: { offers: [offer], fetchedAt: now - HOUR_MS },
+      "offers:B0OLDSHAPE": { offers: [{ total: 1 }], fetchedAt: now },
       unrelated: { fetchedAt: 0 },
     };
     loadBackground({ ...found, store });
-    for (let i = 0; i < 20 && "offers:B0OLD00001" in store; i++) {
+    for (let i = 0; i < 20 && key("B0OLD00001") in store; i++) {
       await new Promise((r) => setTimeout(r, 5));
     }
     reporter.expect(
-      "startup prunes expired and malformed offer entries, keeping fresh and unrelated keys",
-      !("offers:B0OLD00001" in store) &&
-        !("offers:B0JUNK0001" in store) &&
-        "offers:B0NEW00001" in store &&
+      "startup prunes expired, malformed and old-version entries, keeping fresh and unrelated keys",
+      !(key("B0OLD00001") in store) &&
+        !(key("B0JUNK0001") in store) &&
+        !("offers:B0OLDSHAPE" in store) &&
+        key("B0NEW00001") in store &&
         "unrelated" in store,
       JSON.stringify(Object.keys(store)),
     );
@@ -1096,6 +1155,14 @@ async function runContentTier(reporter) {
       window.__nextResponses.push({ success: true, prices: [], attempts: 1 });
       await processWishlistItem(items[0]);
       const plainFresh = sent.splice(0).map((m) => m.fresh);
+      const noSellersText = items[0].querySelector(".amz-price-checker-display")?.textContent || "";
+
+      // The automatic scan (init, scroll, lazy-load observer) calls this with no options.
+      for (const item of items) processedASINs.delete(extractASIN(item));
+      for (const _ of items)
+        window.__nextResponses.push({ success: true, prices: [], attempts: 1 });
+      const autoCounts = await processVisibleItems();
+      const autoFresh = sent.splice(0).map((m) => m.fresh);
 
       isProcessing = true;
       const busy = await scan();
@@ -1110,25 +1177,70 @@ async function runContentTier(reporter) {
         });
       }
       const done = await scan();
+      const doneFresh = sent.splice(0).map((m) => m.fresh);
+      const shown = items.map(
+        (item) =>
+          item.querySelector(".amz-price-checker-display")?.textContent.includes("$3.25") === true,
+      );
+
+      for (const _ of items) {
+        window.__nextResponses.push({ success: false, reason: "robot-check", attempts: 1 });
+      }
+      const allFailed = await scan();
+      const retrySent = sent.length;
+      items[0].querySelector(".amz-price-checker-retry").click();
+      for (let i = 0; i < 100 && sent.length === retrySent; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      const retryFresh = sent[retrySent]?.fresh;
+      // Let the Retry finish so it can't leak into the next case.
+      for (let i = 0; i < 100 && !items[0].querySelector(".amz-price-checker-failure"); i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
       window.chrome.runtime.sendMessage = original;
       return {
         plainFresh,
+        noSellersText,
+        autoCounts,
+        autoFresh,
+        allFailed,
+        retryFresh,
         busy,
         keptWhileBusy,
         done,
         rows: items.length,
-        fresh: sent.map((m) => m.fresh),
-        shown: items.map(
-          (item) =>
-            item.querySelector(".amz-price-checker-display")?.textContent.includes("$3.25") ===
-            true,
-        ),
+        fresh: doneFresh,
+        shown,
       };
     });
     reporter.expect(
       "an ordinary scan asks for fresh:false, so the cache can answer",
       JSON.stringify(rescan.plainFresh) === "[false]",
       JSON.stringify(rescan.plainFresh),
+    );
+    reporter.expect(
+      "the automatic page scan asks for fresh:false on every row and counts them",
+      rescan.autoFresh.length === rescan.rows &&
+        rescan.autoFresh.every((f) => f === false) &&
+        rescan.autoCounts?.fetched === rescan.rows &&
+        rescan.autoCounts.failed === 0,
+      JSON.stringify({ autoFresh: rescan.autoFresh, autoCounts: rescan.autoCounts }),
+    );
+    reporter.expect(
+      "a confirmed no-sellers result reads as no sellers, not as a failed fetch",
+      rescan.noSellersText.includes("No other sellers") && !/unable/i.test(rescan.noSellersText),
+      JSON.stringify(rescan.noSellersText),
+    );
+    reporter.expect(
+      "Rescan where every refetch fails reports failure, not a scan count",
+      rescan.allFailed?.success === false && /All 2 refetch/.test(rescan.allFailed.error),
+      JSON.stringify(rescan.allFailed),
+    );
+    reporter.expect(
+      "Retry skips the offer cache, so a failed Rescan is never answered by the old entry",
+      rescan.retryFresh === true,
+      JSON.stringify(rescan.retryFresh),
     );
     reporter.expect(
       "Rescan during a running scan refuses and leaves the processed rows alone",
@@ -1140,11 +1252,33 @@ async function runContentTier(reporter) {
     reporter.expect(
       "Rescan refetches every already-scanned row with fresh:true and redraws it",
       rescan.done?.success === true &&
+        rescan.done.fetched === rescan.rows &&
+        rescan.done.failed === 0 &&
         rescan.rows === 2 &&
         rescan.fresh.length === rescan.rows &&
         rescan.fresh.every((f) => f === true) &&
         rescan.shown.every(Boolean),
       JSON.stringify(rescan),
+    );
+
+    const thrown = await page.evaluate(async () => {
+      const original = processWishlistItem;
+      processWishlistItem = async () => {
+        throw new Error("render blew up");
+      };
+      let error = "";
+      try {
+        await processVisibleItems();
+      } catch (e) {
+        error = e.message;
+      }
+      processWishlistItem = original;
+      return { error, stuck: isProcessing };
+    });
+    reporter.expect(
+      "a row that throws still releases the scan lock, so Rescan isn't blocked for good",
+      thrown.error === "render blew up" && thrown.stuck === false,
+      JSON.stringify(thrown),
     );
   } finally {
     await browser.close();

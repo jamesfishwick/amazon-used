@@ -21,7 +21,11 @@ function renderOnWishlist(tabId) {
         return;
       }
       if (response?.success) {
-        messageEl.textContent = `Scanned ${response.itemsProcessed ?? 0} item(s).`;
+        const { fetched = 0, failed = 0 } = response;
+        messageEl.textContent =
+          failed > 0
+            ? `Refreshed ${fetched} book(s). ${failed} failed, and the page shows why.`
+            : `Refreshed ${fetched} book(s).`;
       } else {
         messageEl.textContent = response?.error || "Scan failed. See the page console for details.";
       }
