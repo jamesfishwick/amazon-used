@@ -315,7 +315,8 @@ async function runIntegrationTier(reporter) {
 
 // Run offers-content.js's extractOffers on one fixture. The page clock is
 // faked, so the 20s offers-root wait is crossed with runFor, not waited out.
-async function extractOn(ctx, base, fixture) {
+// A small stepMs bounds how much page time the result was allowed to take.
+async function extractOn(ctx, base, fixture, { stepMs = 21000, steps = 5 } = {}) {
   const page = await ctx.newPage();
   try {
     await page.clock.install();
@@ -339,10 +340,10 @@ async function extractOn(ctx, base, fixture) {
         window.__extractResult = response;
       });
     });
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < steps; i++) {
       const result = await page.evaluate(() => window.__extractResult);
       if (result) return result;
-      await page.clock.runFor(21000);
+      await page.clock.runFor(stepMs);
     }
     return null;
   } finally {
@@ -380,11 +381,31 @@ async function runExtractFailureTier(reporter) {
       JSON.stringify(empty),
     );
 
-    const late = await extractOn(ctx, base, "offers-captcha-late.html");
+    // Injected at 5s. Eight 1s steps end well before the 20s wait would.
+    const late = await extractOn(ctx, base, "offers-captcha-late.html", {
+      stepMs: 1000,
+      steps: 8,
+    });
     reporter.expect(
-      "CAPTCHA injected after load -> reason 'robot-check' on timeout",
+      "CAPTCHA injected after load -> 'robot-check' without waiting out the 20s",
       late?.success === false && late.reason === "robot-check",
       JSON.stringify(late),
+    );
+
+    const unparsed = await extractOn(ctx, base, "offers-unparsed.html");
+    reporter.expect(
+      "offer containers whose prices don't parse -> reason 'offers-unparsed'",
+      unparsed?.success === false && unparsed.reason === "offers-unparsed",
+      JSON.stringify(unparsed),
+    );
+
+    const noSellers = await extractOn(ctx, base, "offers-no-sellers.html");
+    reporter.expect(
+      "Amazon's 'no other sellers' page -> { success:true, offers:[] }",
+      noSellers?.success === true &&
+        Array.isArray(noSellers.offers) &&
+        noSellers.offers.length === 0,
+      JSON.stringify(noSellers),
     );
 
     const real = await extractOn(ctx, base, "offers-0374157359.html");
@@ -401,10 +422,12 @@ async function runExtractFailureTier(reporter) {
 
 // Load the real background.js into a Node vm. `scenario` drives the fake
 // chrome.tabs. Timers are scaled 1000x down so the 30s tab timeout and the
-// backoff sleeps take milliseconds, in the same order.
+// backoff sleeps take milliseconds, in the same order. Scenario delays
+// (loadMs, and any wait inside reply) are in those scaled milliseconds.
 function loadBackground(scenario) {
   const created = [];
   const removed = [];
+  const sent = [];
   const updatedListeners = new Set();
   let nextTabId = 1;
   let onMessage = null;
@@ -415,12 +438,20 @@ function loadBackground(scenario) {
         created.push(opts);
         if (scenario.createFails) throw new Error("No current window");
         const tab = { id: nextTabId++ };
+        // Chrome fires onUpdated for every tab, and fires loading first.
+        const emit = (id, info) => {
+          for (const listener of [...updatedListeners]) listener(id, info);
+        };
+        setTimeout(() => {
+          emit(tab.id, { status: "loading" });
+          emit(tab.id + 1000, { status: "complete" });
+        }, 0);
         if (!scenario.neverLoads) {
           setTimeout(() => {
-            for (const listener of [...updatedListeners]) {
-              listener(tab.id, { status: "complete" });
-            }
-          }, 0);
+            emit(tab.id, { status: "complete" });
+            // A redirect or late frame can complete the same tab twice.
+            emit(tab.id, { status: "complete" });
+          }, scenario.loadMs || 1);
         }
         return tab;
       },
@@ -431,7 +462,10 @@ function loadBackground(scenario) {
         addListener: (l) => updatedListeners.add(l),
         removeListener: (l) => updatedListeners.delete(l),
       },
-      sendMessage: async (tabId, msg) => scenario.reply(tabId, msg),
+      sendMessage: async (tabId, msg) => {
+        sent.push(tabId);
+        return scenario.reply(tabId, msg);
+      },
     },
     runtime: {
       onMessage: {
@@ -462,7 +496,7 @@ function loadBackground(scenario) {
     new Promise((resolve) => {
       onMessage({ action: "fetchPrices", asin, productType: "book" }, null, resolve);
     });
-  return { fetchPrices, created, removed };
+  return { fetchPrices, created, removed, sent, updatedListeners };
 }
 
 async function runBackgroundTier(reporter) {
@@ -490,7 +524,7 @@ async function runBackgroundTier(reporter) {
     {
       label: "tab never finishes loading (30s timeout)",
       scenario: { neverLoads: true },
-      reasonPrefix: "timeout",
+      reasonPrefix: "timeout: page load",
       attempts: 3,
       tabs: 3,
     },
@@ -504,6 +538,25 @@ async function runBackgroundTier(reporter) {
     {
       label: "robot-check is not retried",
       scenario: { reply: async () => ({ success: false, reason: "robot-check" }) },
+      reasonPrefix: "extract-failed: robot-check",
+      attempts: 1,
+      tabs: 1,
+    },
+    {
+      label: "content script never answers after load",
+      scenario: { reply: () => new Promise(() => {}) },
+      reasonPrefix: "timeout: extract",
+      attempts: 3,
+      tabs: 3,
+    },
+    {
+      // 12s load + 3s settle + 18s content wait = 33s, past the old single 30s budget.
+      label: "slow load, then a late CAPTCHA verdict",
+      scenario: {
+        loadMs: 12,
+        reply: () =>
+          new Promise((r) => setTimeout(() => r({ success: false, reason: "robot-check" }), 18)),
+      },
       reasonPrefix: "extract-failed: robot-check",
       attempts: 1,
       tabs: 1,
@@ -525,6 +578,14 @@ async function runBackgroundTier(reporter) {
       `${c.label} -> ${c.attempts} tab(s) opened, ${c.tabs} closed`,
       bg.created.length === c.attempts && bg.removed.length === c.tabs,
       `created=${bg.created.length} removed=${bg.removed.length}`,
+    );
+    const loads = c.scenario.createFails || c.scenario.neverLoads ? 0 : c.attempts;
+    reporter.expect(
+      `${c.label} -> ${loads} extractOffers message(s), only to our own tabs, no listeners left`,
+      bg.sent.length === loads &&
+        bg.sent.every((id) => id < 1000) &&
+        bg.updatedListeners.size === 0,
+      `sent=${JSON.stringify(bg.sent)} listeners=${bg.updatedListeners.size}`,
     );
   }
 
@@ -650,15 +711,45 @@ async function runContentTier(reporter) {
       await processWishlistItem(item);
       // The extension reloads while the failure box is up.
       window.chrome.runtime.id = undefined;
+      const callsBefore = window.__fetchCalls;
       const button = item.querySelector(".amz-price-checker-retry");
       button.click();
       await new Promise((r) => setTimeout(r, 50));
-      return { disabled: button.disabled, label: button.textContent };
+      return {
+        disabled: button.disabled,
+        label: button.textContent,
+        newCalls: window.__fetchCalls - callsBefore,
+      };
     });
     reporter.expect(
-      "Retry with a dead extension context re-enables the button",
-      stuck.disabled === false && stuck.label === "Retry",
+      "Retry with a dead extension context re-enables the button without fetching",
+      stuck.disabled === false && stuck.label === "Retry" && stuck.newCalls === 0,
       JSON.stringify(stuck),
+    );
+
+    const midFetch = await page.evaluate(async () => {
+      window.chrome.runtime.id = "test-harness";
+      // The extension dies while the background fetch is in flight.
+      window.__nextResponses.push({ success: false, reason: "timeout", attempts: 3 });
+      const original = window.chrome.runtime.sendMessage;
+      window.chrome.runtime.sendMessage = async (msg) => {
+        const res = await original(msg);
+        window.chrome.runtime.id = undefined;
+        return res;
+      };
+      const item = findWishlistItems()[1];
+      processedASINs.delete(extractASIN(item));
+      await processWishlistItem(item);
+      window.chrome.runtime.sendMessage = original;
+      return {
+        spinner: !!item.querySelector(".amz-price-checker-display"),
+        reloadNotice: !!document.querySelector(".extension-reloaded-message"),
+      };
+    });
+    reporter.expect(
+      "extension dying mid-fetch clears the spinner and shows the reload notice",
+      !midFetch.spinner && midFetch.reloadNotice,
+      JSON.stringify(midFetch),
     );
   } finally {
     await browser.close();

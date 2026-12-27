@@ -5,8 +5,11 @@
 importScripts("offer-retry.js");
 
 const DEBUG_MODE = true;
-const TAB_FETCH_TIMEOUT_MS = 30000;
+const TAB_LOAD_TIMEOUT_MS = 30000;
 const POST_LOAD_SETTLE_MS = 3000;
+// Must exceed offers-content.js OFFERS_WAIT_MS (20s), so the page reports
+// its own reason (robot-check, offers-root-missing, ...) before we give up.
+const EXTRACT_TIMEOUT_MS = POST_LOAD_SETTLE_MS + 20000 + 5000;
 
 function _extractPrice(priceText) {
   if (!priceText) return null;
@@ -46,13 +49,23 @@ function fetchOffersOnce(asin, productType, currentFormat) {
         tabId = tab.id;
         if (DEBUG_MODE) console.log(`TAB CREATED: ${tab.id} for ${asin}`);
 
+        // Two budgets: one for the page to load, then a fresh one for the
+        // content script's own wait, so a slow load cannot eat into it.
         timeoutId = setTimeout(() => {
-          done({ ok: false, reason: "timeout" });
-        }, TAB_FETCH_TIMEOUT_MS);
+          done({ ok: false, reason: "timeout: page load" });
+        }, TAB_LOAD_TIMEOUT_MS);
 
         onUpdated = (updatedTabId, changeInfo) => {
           if (updatedTabId !== tab.id) return;
           if (changeInfo.status !== "complete") return;
+
+          // Ask once per attempt, even if the page fires complete again.
+          chrome.tabs.onUpdated.removeListener(onUpdated);
+          onUpdated = null;
+          clearTimeout(timeoutId);
+          timeoutId = setTimeout(() => {
+            done({ ok: false, reason: "timeout: extract" });
+          }, EXTRACT_TIMEOUT_MS);
 
           // Give scripts a moment to run before we ask for offers.
           setTimeout(() => {

@@ -7,6 +7,8 @@
   "use strict";
 
   const DEBUG_MODE = true;
+  // background.js sizes its post-load timer from this. Change both together.
+  const OFFERS_WAIT_MS = 20000;
 
   // Books-only filter: exclude digital formats detectable from container text.
   function isDigitalContext(text) {
@@ -37,7 +39,13 @@
           null;
 
         if (!div) {
-          if (Date.now() - start > 20000) {
+          // A CAPTCHA can replace the page after load. Stop at once instead of
+          // spending the whole wait, so it never loses the background timer.
+          if (detectRobotCheck()) {
+            resolve({ noSellers: false, div: null, robotCheck: true });
+            return;
+          }
+          if (Date.now() - start > OFFERS_WAIT_MS) {
             if (DEBUG_MODE) console.log("timeout waiting for offers root");
             resolve({ noSellers: false, div: null, timeout: true });
             return;
@@ -65,7 +73,7 @@
           return;
         }
 
-        if (Date.now() - start > 20000) {
+        if (Date.now() - start > OFFERS_WAIT_MS) {
           resolve({ noSellers: false, div, timeout: true });
           return;
         }
@@ -288,15 +296,18 @@
       const result = await waitForOffersToLoad();
       if (result.noSellers) return { success: true, offers: [] };
       if (!result.div) {
-        // A CAPTCHA injected after load shows up only now.
-        const reason = detectRobotCheck() ? "robot-check" : "offers-root-missing";
+        const reason =
+          result.robotCheck || detectRobotCheck() ? "robot-check" : "offers-root-missing";
         if (DEBUG_MODE) console.log(`NO OFFERS ROOT: ${reason}`);
         return { success: false, reason };
       }
       const offers = parseOffersFromDiv(result.div);
-      if (result.timeout && offers.length === 0) {
-        if (DEBUG_MODE) console.log("TIMEOUT with an empty offers root");
-        return { success: false, reason: "offers-empty-after-timeout" };
+      if (offers.length === 0) {
+        // Containers rendered but none parsed (price markup drift), or the
+        // panel never filled in. Either way the zero is not real.
+        const reason = result.timeout ? "offers-empty-after-timeout" : "offers-unparsed";
+        if (DEBUG_MODE) console.log(`EMPTY PARSE: ${reason}`);
+        return { success: false, reason };
       }
       return { success: true, offers };
     } catch (error) {

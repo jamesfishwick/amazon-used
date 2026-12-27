@@ -412,7 +412,13 @@ async function processWishlistItem(item) {
 
   const result = await fetchAllPrices(asin, title, productType, currentFormat);
 
-  if (!isExtensionContextValid()) return;
+  if (!isExtensionContextValid()) {
+    // The loading box has already replaced any Retry button, so leaving it
+    // would strand a spinner with nothing to click.
+    item.querySelector(".amz-price-checker-display")?.remove();
+    showExtensionReloadedMessage();
+    return;
+  }
 
   if (result.ok) {
     displayPriceInfo(item, result.prices, false, asin, productType, currentFormat);
