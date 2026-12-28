@@ -6,7 +6,7 @@
 (() => {
   "use strict";
 
-  const DEBUG_MODE = true;
+  const DEBUG_MODE = false;
   // background.js sizes its post-load timer from this. Change both together.
   const OFFERS_WAIT_MS = 20000;
   // Amazon can print "no other sellers" beside a pinned offer that renders a

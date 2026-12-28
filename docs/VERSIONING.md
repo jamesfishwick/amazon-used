@@ -49,11 +49,11 @@ Every PR that ships behavior to users should:
 
 PRs that do not ship user-visible behavior (CI-only changes, non-shipping docs, internal refactors with no runtime delta) do not need a version bump. Add an entry to `[Unreleased]` so the next real release picks it up.
 
-## Current state — pre-Web-Store
+## Current state — on GitHub, pre-Web-Store
 
-The repo has never had a public release. `src/manifest.json` was imported carrying `1.3` (no tag), then bumped to `1.4.0` (tag `v1.4.0`) when FIS-40's dev-mode build script landed. Until the Chrome Web Store listing ships (see [ROADMAP.md](../ROADMAP.md)), users install the unpacked build themselves and the only consumers of the `version` field are dev-mode reviewers.
+`src/manifest.json` was imported carrying `1.3` (no tag), then bumped to `1.4.0` (tag `v1.4.0`) when the first build script landed. Every tag since then has a [GitHub release](https://github.com/jamesfishwick/amazon-used/releases) with the zip attached. Until the Chrome Web Store listing ships (see [ROADMAP.md](../ROADMAP.md)), people install that zip unpacked, and they are the only consumers of the `version` field.
 
-Practical effect: **the cost of a MAJOR bump is low**, because nothing external depends on the current major. Do not soften the bump rules to avoid a MAJOR; if the change is breaking, bump MAJOR and write it down. When the Web Store listing ships, whatever version is live at that moment becomes the stable baseline.
+Practical effect: **the cost of a MAJOR bump is low**, because nothing installs updates automatically and nothing external depends on the current major. Do not soften the bump rules to avoid a MAJOR; if the change is breaking, bump MAJOR and write it down. When the Web Store listing ships, whatever version is live at that moment becomes the stable baseline.
 
 ### Scope note — FIS-66 v0.x language
 

@@ -4,7 +4,7 @@
 
 importScripts("offer-retry.js");
 
-const DEBUG_MODE = true;
+const DEBUG_MODE = false;
 const TAB_LOAD_TIMEOUT_MS = 30000;
 const POST_LOAD_SETTLE_MS = 3000;
 // Must exceed offers-content.js OFFERS_WAIT_MS (20s), so the page reports

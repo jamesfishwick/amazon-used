@@ -40,3 +40,7 @@ See [docs/RELEASE-WORKFLOW.md](docs/RELEASE-WORKFLOW.md) for the canonical chain
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md) for status, open work, and the decision log. If it and this README disagree, the roadmap wins.
+
+## License
+
+ISC. See [LICENSE](LICENSE).
