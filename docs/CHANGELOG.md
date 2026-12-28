@@ -8,6 +8,8 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-27
+
 ### Removed
 
 - The `scripting` permission. No code calls `chrome.scripting`, because both content scripts load from `content_scripts` entries in the manifest.
