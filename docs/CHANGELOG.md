@@ -8,6 +8,8 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-27
+
 ### Fixed
 
 - The popup's **Open Amazon wishlist** button opens `amazon.com/hz/wishlist/ls`. The bare `/hz/wishlist/` path it used before returns Amazon's "Page Not Found".
