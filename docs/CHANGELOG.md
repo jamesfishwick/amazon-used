@@ -8,6 +8,10 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Removed
+
+- The `scripting` permission. No code calls `chrome.scripting`, because both content scripts load from `content_scripts` entries in the manifest.
+
 ## [1.5.3] - 2026-12-27
 
 ### Fixed
@@ -94,7 +98,8 @@ Initial repo import. Not a public release. `1.3` is the version the working copy
 Compare/release links. Only tags that actually exist go here. Add new lines
 as new tags are pushed; do not reference tags that have not been cut.
 
-    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.2...HEAD
+    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.3...HEAD
+    [1.5.3]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.3
     [1.5.2]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.2
     [1.5.1]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
     [1.5.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.0
@@ -102,7 +107,8 @@ as new tags are pushed; do not reference tags that have not been cut.
     [1.4.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0
 -->
 
-[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.3
 [1.5.2]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.2
 [1.5.1]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
 [1.5.0]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.0

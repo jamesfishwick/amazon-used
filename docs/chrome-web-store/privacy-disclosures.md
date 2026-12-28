@@ -11,7 +11,6 @@ Answers for the Privacy Practices tab of the Chrome Web Store dashboard. Approve
 The dashboard asks for a one-line justification per permission. Use these as written.
 
 - **`activeTab`:** Required to read the contents of the Amazon wishlist tab the user is viewing, so the extension can extract ASINs without requesting broad tab access.
-- **`scripting`:** Required to inject the content scripts that parse the wishlist page and the per-book offer pages.
 - **`tabs`:** Required to open and read offer-listing pages (`/gp/offer-listing/...`) for each book on the user's wishlist, so total prices can be calculated.
 - **`storage`:** Required to keep scan results in the user's browser via `chrome.storage.local`, so the popup can show the most recent scan without re-fetching everything.
 - **Host permission `https://www.amazon.com/*`:** Required to read the user's wishlist page and the offer-listing pages for the books they have saved. The extension does not access any non-Amazon domain.
