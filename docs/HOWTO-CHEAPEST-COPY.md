@@ -16,14 +16,14 @@ Non-book items (Kindle, Audible, music, video) and non-US Amazon storefronts (`a
 
 ## Walkthrough
 
-1. **Open your wishlist.** In Chrome, go to `https://www.amazon.com/hz/wishlist/` and pick the wishlist you want to price-check. The URL should look like `https://www.amazon.com/hz/wishlist/ls/XXXXXXXXXX`.
+1. **Open your wishlist.** In Chrome, go to `https://www.amazon.com/hz/wishlist/ls` and pick the wishlist you want to price-check. The URL should look like `https://www.amazon.com/hz/wishlist/ls/XXXXXXXXXX`.
 2. **Wait for the page to finish loading.** Amazon loads wishlist rows lazily as you scroll — that is normal.
 3. **Let the extension work.** As soon as the wishlist page is ready, Cheapest Read starts scanning in the background. You will briefly see a dark pill in the lower-right corner of the page that reads *"Price Checker Active"*; it fades out after a few seconds.
 4. **Watch results appear inline, book by book.** For each book, a small result box is inserted directly underneath that book's existing price line, right on the wishlist row. While the book is being checked, a grey placeholder box shows *"Checking all prices..."*. Once the lookup finishes, that box turns yellow and displays the lowest-price summary described below.
 5. **Scroll to load more.** As you scroll further down the wishlist, Amazon reveals more books and Cheapest Read picks those up automatically — you do not need to re-trigger it.
 6. **Rescan if you want fresh numbers.** Click the Cheapest Read icon in the Chrome toolbar. When you are on a wishlist page, the popup shows *"On your Amazon wishlist. Prices auto-load as items appear."* and a **Rescan wishlist** button. Click it to re-check every visible book. Rescan goes back to Amazon for each one, skipping prices saved from an earlier scan. When it is done, the popup says *"Refreshed N book(s)."*, and adds how many failed if any did.
 
-If you click the extension icon while you are **not** on a wishlist page, the popup instead shows *"Open your Amazon wishlist to see the lowest total prices."* and an **Open Amazon wishlist** button that takes you to `https://www.amazon.com/hz/wishlist/`.
+If you click the extension icon while you are **not** on a wishlist page, the popup instead shows *"Open your Amazon wishlist to see the lowest total prices."* and an **Open Amazon wishlist** button that takes you to `https://www.amazon.com/hz/wishlist/ls`.
 
 While a scan is in progress, Cheapest Read briefly opens a background tab for each book to read that book's offer page. Those tabs appear in your tab strip and close themselves automatically once prices are captured — this is expected, not a bug. Do not close them manually, and do not interact with them; just let them finish.
 
