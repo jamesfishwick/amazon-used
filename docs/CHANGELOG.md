@@ -8,6 +8,8 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-27
+
 ### Changed
 
 - `HOWTO-CHEAPEST-COPY.md` describes the age line on saved prices, Rescan's "Refreshed N book(s)" message, and the "No other sellers right now" and "Offer fetch failed" boxes with their Retry button, in place of the "Unable to fetch additional prices" message and 20-second timeout that 1.5.0 replaced.
