@@ -1,6 +1,6 @@
 # Chrome Web Store privacy disclosures
 
-Answers for the Privacy Practices tab of the Chrome Web Store dashboard. Approved 2026-04-19 and checked against `manifest.json` (`v1.4.1`) on 2026-12-25, again at `v1.5.0`, `v1.5.1`, `v1.5.2` and `v1.5.3` on 2026-12-27, whose manifests ask for the same permissions and host, and at `v1.5.4` on 2026-12-27, which drops `scripting` and asks for nothing new. If you add a permission or host, update this file and [privacy.html](../privacy.html) in the same PR.
+Answers for the Privacy Practices tab of the Chrome Web Store dashboard. Approved 2026-04-19 and checked against `manifest.json` (`v1.4.1`) on 2026-12-25, again at `v1.5.0`, `v1.5.1`, `v1.5.2` and `v1.5.3` on 2026-12-27, whose manifests ask for the same permissions and host, at `v1.5.4` on 2026-12-27, which drops `scripting` and asks for nothing new, and at `v1.5.5` on 2026-12-27, which asks for the same as `v1.5.4`. If you add a permission or host, update this file and [privacy.html](../privacy.html) in the same PR.
 
 ## Single-purpose statement
 

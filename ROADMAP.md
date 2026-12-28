@@ -26,7 +26,7 @@ It is for people with long Amazon wishlists who want the cheapest delivered pric
 | B         | Extraction parity          | Done; one follow-up open                 |
 | C         | Harden for daily use       | In progress                              |
 | D1        | Dev-mode release           | Done (`v1.4.0`)                          |
-| D2        | Chrome Web Store listing   | Packaged (`v1.5.4`); submission not done |
+| D2        | Chrome Web Store listing   | Packaged (`v1.5.5`); submission not done |
 
 ### A: Stabilize and narrow scope (done)
 
@@ -71,6 +71,7 @@ Done:
 - The `v1.5.2` release, which replaces the placeholder icons with the open-book icon.
 - The `v1.5.3` release, whose **Open Amazon wishlist** button opens a page that exists.
 - The `v1.5.4` release, which drops the unused `scripting` permission.
+- The `v1.5.5` release, which ships with debug logging off.
 - Privacy policy live at <https://jamesfishwick.github.io/amazon-used/privacy.html>, served by GitHub Pages from `docs/` on `main`.
 - Listing copy and privacy disclosures drafted and approved: [docs/chrome-web-store/](docs/chrome-web-store/).
 
@@ -78,7 +79,7 @@ Left to do, in order ([#24](https://github.com/jamesfishwick/amazon-used/issues/
 
 1. Register a Chrome Web Store developer account at <https://chrome.google.com/webstore/devconsole> and pay the one-time $5 fee. (FIS-91)
 2. Capture 3 to 5 screenshots at 1280x800 on a real `amazon.com` wishlist: the popup after a scan, one book's new-vs-used offer breakdown, and the wishlist with the toolbar icon visible. Hide your address and profile photo. Put them in `docs/chrome-web-store/screenshots/`. (FIS-92)
-3. Upload `cheapest-read-1.5.4.zip` (or a newer release), paste in the listing copy and disclosures, attach icons and screenshots, and submit. First-time review usually takes 1 to 3 business days and can take up to 7.
+3. Upload `cheapest-read-1.5.5.zip` (or a newer release), paste in the listing copy and disclosures, attach icons and screenshots, and submit. First-time review usually takes 1 to 3 business days and can take up to 7.
 
 ## Open pull requests
 
