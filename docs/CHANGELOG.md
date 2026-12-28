@@ -8,6 +8,10 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Changed
+
+- `HOWTO-CHEAPEST-COPY.md` describes the age line on saved prices, Rescan's "Refreshed N book(s)" message, and the "No other sellers right now" and "Offer fetch failed" boxes with their Retry button, in place of the "Unable to fetch additional prices" message and 20-second timeout that 1.5.0 replaced.
+
 ### Fixed
 
 - The price box shows each offer's total with shipping. Before, it sorted offers by total but displayed the item price alone, so a $3.99 copy with $3.99 shipping read "Lowest Price: $3.99". The headline, the "View all prices" table and the savings line now use the total, and a line under the headline shows how it adds up ("$3.99 + $3.99 shipping", "free shipping", or "shipping not listed").
