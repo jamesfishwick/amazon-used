@@ -8,6 +8,10 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Changed
+
+- Debug logging is off. Every release so far shipped with `DEBUG_MODE` set to `true`, so each scan printed its progress to the console of the Amazon page it ran on.
+
 ## [1.5.4] - 2026-12-27
 
 ### Removed

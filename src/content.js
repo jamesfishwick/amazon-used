@@ -1,7 +1,7 @@
 // Cheapest Read - Content Script
 
 // Configuration
-const DEBUG_MODE = true;
+const DEBUG_MODE = false;
 const BATCH_SIZE = 3;
 const DELAY_BETWEEN_ITEMS = 1500; // 1.5 seconds between items to avoid rate limiting
 
