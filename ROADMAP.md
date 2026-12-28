@@ -26,7 +26,7 @@ It is for people with long Amazon wishlists who want the cheapest delivered pric
 | B         | Extraction parity          | Done; one follow-up open                 |
 | C         | Harden for daily use       | In progress                              |
 | D1        | Dev-mode release           | Done (`v1.4.0`)                          |
-| D2        | Chrome Web Store listing   | Packaged (`v1.5.1`); submission not done |
+| D2        | Chrome Web Store listing   | Packaged (`v1.5.2`); submission not done |
 
 ### A: Stabilize and narrow scope (done)
 
@@ -68,6 +68,7 @@ Done:
 - Placeholder icons (white `CR` on emerald) and the `v1.4.1` release. (FIS-41)
 - The `v1.5.0` release, which adds the offer cache, retry with backoff and the cache-age label from Milestone C.
 - The `v1.5.1` release, which shows each offer's total with shipping and fixes how unknown shipping ranks.
+- The `v1.5.2` release, which replaces the placeholder icons with the open-book icon.
 - Privacy policy live at <https://jamesfishwick.github.io/amazon-used/privacy.html>, served by GitHub Pages from `docs/` on `main`.
 - Listing copy and privacy disclosures drafted and approved: [docs/chrome-web-store/](docs/chrome-web-store/).
 
@@ -75,9 +76,7 @@ Left to do, in order ([#24](https://github.com/jamesfishwick/amazon-used/issues/
 
 1. Register a Chrome Web Store developer account at <https://chrome.google.com/webstore/devconsole> and pay the one-time $5 fee. (FIS-91)
 2. Capture 3 to 5 screenshots at 1280x800 on a real `amazon.com` wishlist: the popup after a scan, one book's new-vs-used offer breakdown, and the wishlist with the toolbar icon visible. Hide your address and profile photo. Put them in `docs/chrome-web-store/screenshots/`. (FIS-92)
-3. Upload `cheapest-read-1.5.1.zip` (or a newer release), paste in the listing copy and disclosures, attach icons and screenshots, and submit. First-time review usually takes 1 to 3 business days and can take up to 7.
-
-A designed icon replaces the placeholder in a later release.
+3. Upload `cheapest-read-1.5.2.zip` (or a newer release), paste in the listing copy and disclosures, attach icons and screenshots, and submit. First-time review usually takes 1 to 3 business days and can take up to 7.
 
 ## Open pull requests
 

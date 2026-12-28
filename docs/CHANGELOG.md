@@ -8,6 +8,12 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-27
+
+### Changed
+
+- New extension and store icons: an orange open book with a cent sign on its right-hand page, drawn in `icons/icon.svg`. They replace the white `CR` on emerald that shipped as a placeholder in 1.4.1.
+
 ## [1.5.1] - 2026-12-27
 
 ### Changed
@@ -82,13 +88,15 @@ Initial repo import. Not a public release. `1.3` is the version the working copy
 Compare/release links. Only tags that actually exist go here. Add new lines
 as new tags are pushed; do not reference tags that have not been cut.
 
-    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.0...HEAD
+    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.1...HEAD
+    [1.5.1]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
     [1.5.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.0
     [1.4.1]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.1
     [1.4.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0
 -->
 
-[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
 [1.5.0]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.0
 [1.4.1]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.1
 [1.4.0]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0
