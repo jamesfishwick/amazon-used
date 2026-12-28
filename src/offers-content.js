@@ -226,6 +226,8 @@
     const normalized = parseCondition(container) || "Unknown";
     const seller = parseSeller(container) || "Unknown";
     const shippingCost = parseShipping(container);
+    // With shipping unknown this is only the item price, a lower bound.
+    // byTotalPrice ranks such offers after every offer whose total is known.
     const totalPrice = price + (shippingCost === null ? 0 : shippingCost);
     // normalizeCondition returns fused labels like "Used - Very Good" for
     // sub-graded used offers, and bare category names ("New", "Refurbished",
@@ -244,6 +246,15 @@
       seller,
       type,
     };
+  }
+
+  // An offer with unreadable shipping could cost anything once shipping is
+  // added, so it never outranks an offer whose total is known.
+  function byTotalPrice(a, b) {
+    const aUnknown = !Number.isFinite(a.shippingCost);
+    const bUnknown = !Number.isFinite(b.shippingCost);
+    if (aUnknown !== bUnknown) return aUnknown ? 1 : -1;
+    return a.totalPrice - b.totalPrice;
   }
 
   function dedupeOffers(offers) {
@@ -284,7 +295,7 @@
     }
 
     const unique = dedupeOffers(raw);
-    unique.sort((a, b) => a.totalPrice - b.totalPrice);
+    unique.sort(byTotalPrice);
 
     if (DEBUG_MODE) {
       console.log(`Dedup: ${raw.length} raw -> ${unique.length} unique offers`);

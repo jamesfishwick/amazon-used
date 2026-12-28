@@ -22,9 +22,10 @@ const NON_RETRYABLE_EXTRACT_REASONS = new Set([
 // with a CAPTCHA. CACHE_AGE_LIMIT_MS in content.js copies this value for the
 // row labels, so change both together.
 const OFFER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-// Bump the version when the offer shape changes. Startup prune drops every
-// entry under an older prefix, so old shapes are never served.
-const OFFER_CACHE_VERSION = 1;
+// Bump the version when the offer shape or order changes. Startup prune drops
+// every entry under an older prefix, so old entries are never served.
+// v2: offers with unknown shipping sort after every known total.
+const OFFER_CACHE_VERSION = 2;
 const OFFER_CACHE_PREFIX = `offers:v${OFFER_CACHE_VERSION}:`;
 const OFFER_CACHE_ANY_VERSION = "offers:";
 

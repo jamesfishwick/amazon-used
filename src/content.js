@@ -8,6 +8,9 @@ const DELAY_BETWEEN_ITEMS = 1500; // 1.5 seconds between items to avoid rate lim
 // Global state
 const processedASINs = new Set();
 let isProcessing = false;
+// Set when a scan is asked for while one runs. Rows that lazy-load mid-scan
+// are not in its item list, so the running scan takes one more pass for them.
+let scanRequestedWhileBusy = false;
 
 // Function to extract price from text
 function extractPrice(priceText) {
@@ -207,6 +210,119 @@ function refreshCacheAges(now = Date.now()) {
   }
 }
 
+function formatMoney(amount) {
+  return `$${amount.toFixed(2)}`;
+}
+
+// Matches byTotalPrice in offers-content.js, so the renderer never labels as
+// known a shipping cost that the sort ranked as unknown.
+function shippingKnown(offer) {
+  return Number.isFinite(offer.shippingCost);
+}
+
+function offerTotal(offer) {
+  if (Number.isFinite(offer.totalPrice)) return offer.totalPrice;
+  return offer.price + (shippingKnown(offer) ? offer.shippingCost : 0);
+}
+
+// How shipping makes up an offer's total. Unknown shipping is said out loud,
+// because that total is only the item price.
+function shippingText(offer) {
+  if (!shippingKnown(offer)) return "shipping not listed";
+  if (offer.shippingCost === 0) return "free shipping";
+  return `${formatMoney(offer.price)} + ${formatMoney(offer.shippingCost)} shipping`;
+}
+
+// The offer's type and condition come from Amazon's page, so every node that
+// carries them is built with textContent, never parsed as markup.
+function el(tag, style, text) {
+  const node = document.createElement(tag);
+  if (style) node.style.cssText = style;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function buildOffersSummary(display, item, prices, asin, productType, currentFormat) {
+  const lowest = prices[0];
+  const lowestTotal = offerTotal(lowest);
+  const label = lowest.condition ? `${lowest.type} - ${lowest.condition}` : lowest.type;
+
+  const headline = el("div", "font-weight: bold; margin-bottom: 2px;");
+  headline.append(`💰 Lowest Price: ${formatMoney(lowestTotal)} `);
+  headline.append(el("span", "font-size: 12px; color: #666;", `(${label})`));
+  display.append(headline);
+  display.append(
+    el(
+      "div",
+      "font-size: 11px; color: #666; margin-bottom: 5px;",
+      `Total with shipping: ${shippingText(lowest)}`,
+    ),
+  );
+
+  const offersUrl = `https://www.amazon.com/dp/${asin}/ref=olp-opf-redir?aod=1&ie=UTF8&condition=ALL`;
+  const linkRow = el("div", "font-size: 11px; color: #0066c0; margin-bottom: 5px;");
+  linkRow.append("🔗 ");
+  const link = el("a", "color: #0066c0;", `View all offers: ASIN ${asin}`);
+  link.href = offersUrl;
+  link.target = "_blank";
+  linkRow.append(link);
+  if (productType !== "unknown") {
+    linkRow.append(
+      el(
+        "span",
+        "margin-left: 10px; color: #666;",
+        `(${productType}${currentFormat ? ` - ${currentFormat}` : ""})`,
+      ),
+    );
+  }
+  display.append(linkRow);
+  display.append(
+    el(
+      "div",
+      "font-size: 10px; color: #666; margin-bottom: 5px; font-family: monospace; word-break: break-all;",
+      `📋 URL: ${offersUrl}`,
+    ),
+  );
+
+  // Only a known total can claim a saving, since unknown shipping could
+  // close the gap.
+  const wishlistPrice = extractPrice(item.getAttribute("data-price"));
+  if (shippingKnown(lowest) && wishlistPrice && wishlistPrice > lowestTotal) {
+    display.append(
+      el(
+        "div",
+        "color: #007600; font-size: 12px;",
+        `Save ${formatMoney(wishlistPrice - lowestTotal)} vs current price (${formatMoney(wishlistPrice)})`,
+      ),
+    );
+  }
+
+  if (prices.length > 1) {
+    const details = el("details", "margin-top: 5px;");
+    details.append(
+      el(
+        "summary",
+        "cursor: pointer; font-size: 12px; color: #0066c0;",
+        `View all ${prices.length} prices`,
+      ),
+    );
+    const table = el(
+      "table",
+      "margin-top: 5px; font-size: 12px; width: 100%; border-collapse: collapse;",
+    );
+    prices.forEach((p, idx) => {
+      const row = el("tr", idx === 0 ? "background: #FFF3CD;" : "");
+      row.append(el("td", "padding: 3px;", p.type));
+      row.append(el("td", "padding: 3px; font-weight: bold;", formatMoney(offerTotal(p))));
+      row.append(el("td", "padding: 3px; font-size: 11px;", p.condition || ""));
+      row.append(el("td", "padding: 3px; font-size: 11px; color: #666;", shippingText(p)));
+      table.append(row);
+    });
+    details.append(table);
+    display.append(details);
+  }
+}
+
 // `cachedAt` is the fetch time of a result served from the offer cache, or
 // null when there is none to show (a live fetch, or a cached result with no
 // fetch time). A null `cachedAt` gets no age label.
@@ -235,7 +351,7 @@ function displayPriceInfo(
   `;
 
   if (isLoading) {
-    display.innerHTML = "⏳ Checking all prices...";
+    display.textContent = "⏳ Checking all prices...";
   } else if (prices.length === 0) {
     // An empty success only comes from Amazon's "no other sellers" page.
     if (cachedAt === null) {
@@ -246,63 +362,7 @@ function displayPriceInfo(
       display.textContent = cacheAgeText(cachedAt, true);
     }
   } else {
-    const lowestPrice = prices[0];
-    const wishlistPrice = extractPrice(item.getAttribute("data-price"));
-
-    const offersUrl = `https://www.amazon.com/dp/${asin}/ref=olp-opf-redir?aod=1&ie=UTF8&condition=ALL`;
-
-    let html = `
-      <div style="font-weight: bold; margin-bottom: 5px;">
-        💰 Lowest Price: $${lowestPrice.price.toFixed(2)} 
-        <span style="font-size: 12px; color: #666;">
-          (${lowestPrice.type}${lowestPrice.condition ? ` - ${lowestPrice.condition}` : ""})
-        </span>
-      </div>
-      <div style="font-size: 11px; color: #0066c0; margin-bottom: 5px;">
-        🔗 <a href="${offersUrl}" target="_blank" style="color: #0066c0;">
-          View all offers: ASIN ${asin}
-        </a>
-        ${productType !== "unknown" ? `<span style="margin-left: 10px; color: #666;">(${productType}${currentFormat ? ` - ${currentFormat}` : ""})</span>` : ""}
-      </div>
-      <div style="font-size: 10px; color: #666; margin-bottom: 5px; font-family: monospace; word-break: break-all;">
-        📋 URL: ${offersUrl}
-      </div>
-    `;
-
-    // Calculate savings vs wishlist price
-    if (wishlistPrice && wishlistPrice > lowestPrice.price) {
-      const savings = wishlistPrice - lowestPrice.price;
-      html += `
-        <div style="color: #007600; font-size: 12px;">
-          Save $${savings.toFixed(2)} vs current price ($${wishlistPrice.toFixed(2)})
-        </div>
-      `;
-    }
-
-    if (prices.length > 1) {
-      html += `
-        <details style="margin-top: 5px;">
-          <summary style="cursor: pointer; font-size: 12px; color: #0066c0;">
-            View all ${prices.length} prices
-          </summary>
-          <table style="margin-top: 5px; font-size: 12px; width: 100%; border-collapse: collapse;">
-            ${prices
-              .map(
-                (p, idx) => `
-              <tr style="${idx === 0 ? "background: #FFF3CD;" : ""}">
-                <td style="padding: 3px;">${p.type}</td>
-                <td style="padding: 3px; font-weight: bold;">$${p.price.toFixed(2)}</td>
-                ${p.condition ? `<td style="padding: 3px; font-size: 11px;">${p.condition}</td>` : ""}
-              </tr>
-            `,
-              )
-              .join("")}
-          </table>
-        </details>
-      `;
-    }
-
-    display.innerHTML = html;
+    buildOffersSummary(display, item, prices, asin, productType, currentFormat);
     if (cachedAt !== null) {
       const age = document.createElement("div");
       age.className = "amz-price-checker-age";
@@ -538,38 +598,55 @@ async function processWishlistItem(item, { fresh = false } = {}) {
 // Function to process all visible wishlist items. Resolves to null when a
 // scan was already running, otherwise to { fetched, failed } row counts.
 async function processVisibleItems({ fresh = false } = {}) {
-  if (isProcessing) return null;
+  if (isProcessing) {
+    scanRequestedWhileBusy = true;
+    return null;
+  }
 
   isProcessing = true;
   const counts = { fetched: 0, failed: 0 };
   // One throw must not leave isProcessing set, or every later Rescan would
   // report a scan that is not running.
   try {
-    const items = findWishlistItems();
+    // The pause spaces out requests to Amazon. It is owed after any batch
+    // that sent requests and paid before the next batch, which may belong to
+    // a later pass, so a batch of rows that were all skipped never waits.
+    let owesDelay = false;
+    let pass = 0;
+    // A later pass skips rows already in processedASINs, so it only fetches
+    // the ones that arrived during the pass before it.
+    do {
+      scanRequestedWhileBusy = false;
+      // Only the first pass is the scan that was asked for. Later passes come
+      // from lazy-loaded rows, which a plain scan would have read from cache.
+      const passFresh = pass++ === 0 && fresh;
+      const items = findWishlistItems();
 
-    if (items.length === 0) {
+      if (items.length === 0) {
+        if (DEBUG_MODE) {
+          console.log("No wishlist items found");
+        }
+        continue;
+      }
+
       if (DEBUG_MODE) {
-        console.log("No wishlist items found");
-      }
-      return counts;
-    }
-
-    if (DEBUG_MODE) {
-      console.log(`Processing ${items.length} wishlist items...`);
-    }
-
-    for (let i = 0; i < items.length; i += BATCH_SIZE) {
-      const batch = items.slice(i, i + BATCH_SIZE);
-      const outcomes = await Promise.all(batch.map((item) => processWishlistItem(item, { fresh })));
-      for (const outcome of outcomes) {
-        if (outcome in counts) counts[outcome]++;
+        console.log(`Processing ${items.length} wishlist items...`);
       }
 
-      // Delay between batches
-      if (i + BATCH_SIZE < items.length) {
-        await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ITEMS));
+      for (let i = 0; i < items.length; i += BATCH_SIZE) {
+        if (owesDelay) {
+          await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ITEMS));
+        }
+        const batch = items.slice(i, i + BATCH_SIZE);
+        const outcomes = await Promise.all(
+          batch.map((item) => processWishlistItem(item, { fresh: passFresh })),
+        );
+        for (const outcome of outcomes) {
+          if (outcome in counts) counts[outcome]++;
+        }
+        owesDelay = outcomes.some((outcome) => outcome !== "skipped");
       }
-    }
+    } while (scanRequestedWhileBusy);
 
     if (DEBUG_MODE) {
       console.log("Finished processing visible items");

@@ -98,6 +98,131 @@ async function run() {
         );
       }
     }
+
+    // The item carries data-price="$20.00", so a lowest total under $20 earns
+    // a savings line.
+    const shown = await page.evaluate(() => {
+      const item = document.querySelector('[data-itemid="TEST"]');
+      const render = (prices) => {
+        item.querySelector(".amz-price-checker-display")?.remove();
+        displayPriceInfo(item, prices, false, "TEST", "book", null);
+        const display = item.querySelector(".amz-price-checker-display");
+        return {
+          text: display.innerText.replace(/\s+/g, " ").trim(),
+          cells: [...display.querySelectorAll("td")].map((td) => td.textContent),
+        };
+      };
+      const shipped = {
+        type: "Used",
+        condition: "Good",
+        price: 3.99,
+        shippingCost: 3.99,
+        totalPrice: 7.98,
+      };
+      const free = { type: "New", condition: "", price: 9.5, shippingCost: 0, totalPrice: 9.5 };
+      const unknown = { type: "Used", condition: "", price: 4, shippingCost: null, totalPrice: 4 };
+      return {
+        shipped: render([shipped, free]),
+        free: render([free]),
+        unknownOnly: render([unknown]),
+        // An offer missing totalPrice still shows item plus shipping.
+        mixed: render([
+          shipped,
+          unknown,
+          { type: "Used", condition: "", price: 6, shippingCost: 2 },
+        ]),
+      };
+    });
+    const expectRender = (label, ok, detail) => (ok ? pass(label) : fail(label, detail));
+    expectRender(
+      "headline shows the total with shipping, and the line under it shows the split",
+      shown.shipped.text.includes("Lowest Price: $7.98") &&
+        shown.shipped.text.includes("$3.99 + $3.99 shipping") &&
+        !shown.shipped.text.includes("Lowest Price: $3.99"),
+      shown.shipped.text,
+    );
+    expectRender(
+      "the savings line compares the wishlist price with the total",
+      shown.shipped.text.includes("Save $12.02 vs current price ($20.00)"),
+      shown.shipped.text,
+    );
+    expectRender(
+      "the price table lists each offer's total and how its shipping adds up",
+      JSON.stringify(shown.shipped.cells) ===
+        JSON.stringify([
+          "Used",
+          "$7.98",
+          "Good",
+          "$3.99 + $3.99 shipping",
+          "New",
+          "$9.50",
+          "",
+          "free shipping",
+        ]),
+      JSON.stringify(shown.shipped.cells),
+    );
+    expectRender(
+      "free shipping is named, and a known total still earns its saving",
+      shown.free.text.includes("Lowest Price: $9.50") &&
+        shown.free.text.includes("free shipping") &&
+        shown.free.text.includes("Save $10.50"),
+      shown.free.text,
+    );
+    expectRender(
+      "a table mixing known and unknown shipping labels each row, and derives a missing total",
+      JSON.stringify(shown.mixed.cells.slice(4)) ===
+        JSON.stringify([
+          "Used",
+          "$4.00",
+          "",
+          "shipping not listed",
+          "Used",
+          "$8.00",
+          "",
+          "$6.00 + $2.00 shipping",
+        ]) && shown.mixed.text.includes("Lowest Price: $7.98"),
+      JSON.stringify(shown.mixed.cells),
+    );
+    expectRender(
+      "unknown shipping is named, and claims no saving",
+      shown.unknownOnly.text.includes("shipping not listed") &&
+        !shown.unknownOnly.text.includes("Save"),
+      shown.unknownOnly.text,
+    );
+
+    // Type and condition come from Amazon's page text and are cached, so a
+    // heading that looks like markup must land as text.
+    const hostile = await page.evaluate(() => {
+      const item = document.querySelector('[data-itemid="TEST"]');
+      item.querySelector(".amz-price-checker-display")?.remove();
+      const markup = '<img src="x" id="injected-type">';
+      const offer = {
+        type: markup,
+        condition: "<b id='injected-cond'>x</b>",
+        price: 5,
+        shippingCost: 0,
+        totalPrice: 5,
+      };
+      displayPriceInfo(
+        item,
+        [offer, { ...offer, price: 6, totalPrice: 6 }],
+        false,
+        "TEST",
+        "book",
+        null,
+      );
+      const display = item.querySelector(".amz-price-checker-display");
+      return {
+        injected:
+          !!document.getElementById("injected-type") || !!document.getElementById("injected-cond"),
+        shownAsText: display.textContent.includes(markup),
+      };
+    });
+    expectRender(
+      "offer type and condition from the page are shown as text, never parsed as markup",
+      !hostile.injected && hostile.shownAsText,
+      JSON.stringify(hostile),
+    );
   } finally {
     await browser.close();
   }
