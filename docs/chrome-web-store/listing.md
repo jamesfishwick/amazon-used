@@ -6,11 +6,11 @@ Paste these into the Chrome Web Store dashboard when submitting. Approved 2026-0
 
 Cheapest Read
 
-## Short description (max 132 characters)
+## Summary
 
-> Find the lowest total price (item + shipping) across new and used book offers on your Amazon wishlist. Books only. Saves you money.
+The dashboard shows this as "Summary from package". It is the `description` field in `src/manifest.json`, so change it there:
 
-130 characters.
+> Find the lowest total price (item + shipping) across new and used book offers on your wishlist.
 
 ## Category
 
@@ -22,40 +22,35 @@ English (en)
 
 ## Detailed description
 
-Cheapest Read scans your Amazon wishlist and surfaces the **lowest total price** (item price plus shipping) across new and used offers for every book on the list. Built for readers who want the best deal without clicking into every listing.
+The dashboard's Description field takes plain text, so paste the block below as written. Rewritten 2026-12-27 to match what v1.5.3 does on the page.
 
-**What it does**
+```text
+Cheapest Read finds the lowest total price, item plus shipping, across the new and used offers for every book on your Amazon wishlist. Open a wishlist and each book gets a small box under its price showing the cheapest copy, its condition, and, when it beats the price Amazon shows, how much you save.
 
-- Reads ASINs from your Amazon wishlist page.
-- Fetches every available offer per book (new and used).
-- Calculates total price = item + shipping.
-- Sorts your list by lowest total, top to bottom.
-- Filters out Kindle and Audible listings. Physical books only.
-- Keeps results locally so you can reopen the popup without re-scanning.
+What it does
+- Starts on its own when you open an amazon.com wishlist, and picks up more books as you scroll.
+- Checks the new, used and refurbished offers for each book.
+- Ranks offers by total price, item plus shipping. Offers that don't list shipping rank after those that do.
+- Shows the cheapest copy on the wishlist row, plus a table of every offer, cheapest first.
+- Skips Kindle and Audible editions. Physical books only.
+- Remembers prices for 6 hours, so reopening a wishlist doesn't re-check every book. The Rescan button in the popup fetches fresh prices.
 
-**Scope**
+While it checks, Cheapest Read briefly opens a background tab for each book's offer page and closes it once the prices are read.
 
-- **Books only.** Physical books on `amazon.com`. Music, video, and other formats are excluded.
-- **`amazon.com` only.** Other Amazon locales are not supported in this release.
-- **Wishlist page only.** Start the scan from the extension icon while you are on a wishlist URL.
+Scope
+- Physical books on amazon.com. Other Amazon stores aren't supported.
+- Wishlist pages only.
 
-**What it does NOT do**
+What it doesn't do
+- No account or server of its own. It uses the Amazon session you're already signed in to.
+- Never changes your wishlist, adds to your cart or places orders.
+- No analytics, telemetry or third-party services. Prices stay in Chrome's local storage on your computer.
 
-- Does not collect, transmit, or share any personal data.
-- Does not need a sign-in or account beyond your existing Amazon session.
-- Does not modify your wishlist, place orders, or touch checkout.
-- Does not track your browsing outside Amazon wishlist and offer-listing pages.
-
-**Privacy first**
-
-All scan results stay in your browser, in Chrome's local storage. No analytics, no telemetry, no third-party services. The extension only reads pages on the Amazon domain listed in its permissions.
-
-**How to use**
-
-1. Sign in to `amazon.com` and open your wishlist.
-2. Click the Cheapest Read icon in your Chrome toolbar.
-3. Start a scan from the popup.
-4. Review your wishlist sorted by total price (item + shipping).
+How to use
+1. Sign in to amazon.com and open one of your wishlists.
+2. Wait a moment. A price box appears under each book.
+3. To refresh prices, click the Cheapest Read icon and choose Rescan wishlist.
+```
 
 ## Small promotional tile (440x280)
 
