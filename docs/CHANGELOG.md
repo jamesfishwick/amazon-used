@@ -8,6 +8,12 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-27
+
+### Changed
+
+- New extension and store icons: an orange open book with a cent sign on its right-hand page, drawn in `icons/icon.svg`. They replace the white `CR` on emerald that shipped as a placeholder in 1.4.1.
+
 ## [1.5.1] - 2026-12-27
 
 ### Changed

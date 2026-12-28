@@ -1,7 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <rect width="128" height="128" rx="20" ry="20" fill="#10B981"/>
-  <text x="64" y="64" text-anchor="middle" dominant-baseline="central"
-        font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif"
-        font-weight="800" font-size="70" fill="#FFFFFF"
-        letter-spacing="-2">CR</text>
+  <defs>
+    <mask id="cent-cutout">
+      <rect width="128" height="128" fill="#FFFFFF"/>
+      <path d="M 101.3 47.2 A 13.4 13.4 0 1 0 101.3 63.8"
+            fill="none" stroke="#000000" stroke-width="6.4" stroke-linecap="round"/>
+      <line x1="90.6" y1="36.2" x2="90.6" y2="74.8"
+            stroke="#000000" stroke-width="5.6" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <path fill="#FF9900" d="
+    M 11.2 22.7
+    L 11.2 91.4
+    Q 11.2 97.4 17.2 97.6
+    C 35.4 98.1 50.6 101.3 60.4 106.8
+    C 62.2 107.8 65.8 107.8 67.6 106.8
+    C 77.4 101.3 92.6 98.1 110.8 97.6
+    Q 116.8 97.4 116.8 91.4
+    L 116.8 22.7
+    Q 124.0 22.7 124.0 30.2
+    L 124.0 102.7
+    Q 124.0 109.7 117.0 109.7
+    L 78.5 109.7
+    C 74.2 109.7 72.2 115.2 66.2 115.2
+    L 61.8 115.2
+    C 55.8 115.2 53.8 109.7 49.5 109.7
+    L 11.0 109.7
+    Q 4.0 109.7 4.0 102.7
+    L 4.0 30.2
+    Q 4.0 22.7 11.2 22.7
+    Z
+  "/>
+  <path fill="#FF9900" d="
+    M 19.2 12.8
+    C 36.8 12.8 51.4 16.5 61.7 23.6
+    L 61.7 102.4
+    C 51.4 96.0 36.8 92.8 19.2 92.6
+    Q 15.8 92.6 15.8 89.2
+    L 15.8 16.2
+    Q 15.8 12.8 19.2 12.8
+    Z
+  "/>
+  <path fill="#FF9900" mask="url(#cent-cutout)" d="
+    M 108.8 12.8
+    C 91.2 12.8 76.6 16.5 66.3 23.6
+    L 66.3 102.4
+    C 76.6 96.0 91.2 92.8 108.8 92.6
+    Q 112.2 92.6 112.2 89.2
+    L 112.2 16.2
+    Q 112.2 12.8 108.8 12.8
+    Z
+  "/>
 </svg>

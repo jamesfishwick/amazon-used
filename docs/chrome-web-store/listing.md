@@ -71,5 +71,5 @@ All scan results stay in your browser, in Chrome's local storage. No analytics, 
 
 ## Assets
 
-- Store icon: `icons/icon-128-store.png` (placeholder; a designed icon comes later).
+- Store icon: `icons/icon-128-store.png`.
 - Screenshots: 3 to 5 at 1280x800 in `screenshots/` next to this file. Not captured yet.
