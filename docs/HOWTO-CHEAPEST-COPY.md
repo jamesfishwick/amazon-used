@@ -21,7 +21,7 @@ Non-book items (Kindle, Audible, music, video) and non-US Amazon storefronts (`a
 3. **Let the extension work.** As soon as the wishlist page is ready, Cheapest Read starts scanning in the background. You will briefly see a dark pill in the lower-right corner of the page that reads *"Price Checker Active"*; it fades out after a few seconds.
 4. **Watch results appear inline, book by book.** For each book, a small result box is inserted directly underneath that book's existing price line, right on the wishlist row. While the book is being checked, a grey placeholder box shows *"Checking all prices..."*. Once the lookup finishes, that box turns yellow and displays the lowest-price summary described below.
 5. **Scroll to load more.** As you scroll further down the wishlist, Amazon reveals more books and Cheapest Read picks those up automatically — you do not need to re-trigger it.
-6. **Rescan if you want fresh numbers.** Click the Cheapest Read icon in the Chrome toolbar. When you are on a wishlist page, the popup shows *"On your Amazon wishlist. Prices auto-load as items appear."* and a **Rescan wishlist** button. Click it to re-check every visible book; the popup confirms *"Scanned N item(s)."* when it is done.
+6. **Rescan if you want fresh numbers.** Click the Cheapest Read icon in the Chrome toolbar. When you are on a wishlist page, the popup shows *"On your Amazon wishlist. Prices auto-load as items appear."* and a **Rescan wishlist** button. Click it to re-check every visible book. Rescan goes back to Amazon for each one, skipping prices saved from an earlier scan. When it is done, the popup says *"Refreshed N book(s)."*, and adds how many failed if any did.
 
 If you click the extension icon while you are **not** on a wishlist page, the popup instead shows *"Open your Amazon wishlist to see the lowest total prices."* and an **Open Amazon wishlist** button that takes you to `https://www.amazon.com/hz/wishlist/`.
 
@@ -46,7 +46,7 @@ Each result box, shown inline under a wishlist item, contains:
 Two things to note about the table:
 
 - **No seller name.** Cheapest Read does not surface the seller (for example, "Amazon Warehouse" or a specific third-party bookseller) next to each offer. To see who is actually selling a given offer, click **View all offers** and read it on Amazon's own page.
-- **No "as of" timestamp.** Prices are live as of the most recent scan of that book. If you want to be sure a price is fresh, open the popup and click **Rescan wishlist** before buying.
+- **An age line on saved prices.** Cheapest Read keeps each book's prices for 6 hours. A price box filled from those saved prices ends with a line such as *"Prices as of 2h ago. Rescan to refresh."* Past 6 hours it reads *"Prices from 7h ago may be out of date. Rescan to refresh."* A box with no age line was fetched from Amazon just now. To be sure a price is fresh, open the popup and click **Rescan wishlist** before buying.
 
 If Cheapest Read could not pull any offers for a given book, that book's box will read *"Unable to fetch additional prices"*. That is usually a retryable failure — see the troubleshooting section.
 
@@ -70,13 +70,18 @@ This usually means the wishlist tab was not fully loaded, or was reloaded after 
 
 That means Chrome updated or reloaded Cheapest Read while you were on the wishlist tab. Refresh the wishlist tab to get a clean page-side script; the banner clears itself after about ten seconds.
 
-### A book's result box says *"Unable to fetch additional prices"*
+### A book's result box says *"No other sellers right now"*
 
-This can happen for a few reasons:
+Amazon's offer page for that book says *"Currently, there are no other sellers"*. That is a real answer, not a failed fetch, so there is nothing to retry.
 
-- **Amazon showed a "type the characters you see" challenge.** Amazon occasionally serves a captcha on offer-listing pages. If you see a background tab that is showing such a challenge, switch to it, solve it, close it, and click **Rescan wishlist** in the popup. This is specific to that book — other books in the list are unaffected.
-- **There genuinely are no other sellers.** Amazon will say *"Currently, there are no other sellers"* on some offer pages, which Cheapest Read treats as zero usable offers.
-- **The page took too long to load.** Cheapest Read waits up to 20 seconds per book for offers to appear, then gives up on that book. Click **Rescan wishlist** to retry.
+### A book's result box says *"Offer fetch failed"*
+
+Cheapest Read could not read that book's offer page. A slow or empty page gets 3 tries before this shows, and a CAPTCHA or an unreadable page shows it at once. The box says what went wrong in plain words, shows the raw reason under that, and has a **Retry** button for that book alone. Other books in the list are unaffected.
+
+- **Amazon is showing a CAPTCHA.** Amazon occasionally serves a "type the characters you see" challenge. Open amazon.com in a tab, solve it, then press **Retry**.
+- **Amazon's offer page took too long to load.** Press **Retry**.
+- **Amazon's offer page has changed, and its prices could not be read.** Retrying won't help. Report it with the raw reason shown in the box.
+- **Amazon lists only digital editions here.** Cheapest Read skips Kindle and other digital editions, so there is nothing to price.
 
 ### I see wishlist items without a result box at all
 
