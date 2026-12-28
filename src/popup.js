@@ -1,5 +1,5 @@
 const WISHLIST_URL_PATTERN = /^https:\/\/www\.amazon\.com\/hz\/wishlist\//;
-const DEFAULT_WISHLIST_URL = "https://www.amazon.com/hz/wishlist/";
+const DEFAULT_WISHLIST_URL = "https://www.amazon.com/hz/wishlist/ls";
 
 const statusEl = document.getElementById("status");
 const actionEl = document.getElementById("action");

@@ -8,6 +8,10 @@ Entries are only added from the git record — nothing is back-filled from memor
 
 ## [Unreleased]
 
+### Fixed
+
+- The popup's **Open Amazon wishlist** button opens `amazon.com/hz/wishlist/ls`. The bare `/hz/wishlist/` path it used before returns Amazon's "Page Not Found".
+
 ## [1.5.2] - 2026-12-27
 
 ### Changed
@@ -88,14 +92,16 @@ Initial repo import. Not a public release. `1.3` is the version the working copy
 Compare/release links. Only tags that actually exist go here. Add new lines
 as new tags are pushed; do not reference tags that have not been cut.
 
-    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.1...HEAD
+    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.2...HEAD
+    [1.5.2]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.2
     [1.5.1]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
     [1.5.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.0
     [1.4.1]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.1
     [1.4.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0
 -->
 
-[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.2
 [1.5.1]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
 [1.5.0]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.0
 [1.4.1]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.1
