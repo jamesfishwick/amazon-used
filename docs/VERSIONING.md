@@ -45,7 +45,7 @@ Every PR that ships behavior to users should:
    git tag -a vMAJOR.MINOR.PATCH -m "Cheapest Read vMAJOR.MINOR.PATCH"
    git push origin vMAJOR.MINOR.PATCH
    ```
-5. If a dev-mode build artifact is produced (see `scripts/build-dev.sh` from FIS-40), name it after the same version.
+5. Build the release zip with `npm run build:zip`. `scripts/build-zip.sh` reads the version from `src/manifest.json` and writes `dist/cheapest-read-<version>.zip`, so the file name always matches the tag.
 
 PRs that do not ship user-visible behavior (CI-only changes, non-shipping docs, internal refactors with no runtime delta) do not need a version bump. Add an entry to `[Unreleased]` so the next real release picks it up.
 

@@ -29,12 +29,6 @@ const OFFER_CACHE_VERSION = 2;
 const OFFER_CACHE_PREFIX = `offers:v${OFFER_CACHE_VERSION}:`;
 const OFFER_CACHE_ANY_VERSION = "offers:";
 
-function _extractPrice(priceText) {
-  if (!priceText) return null;
-  const match = priceText.match(/\$?(\d+\.?\d*)/);
-  return match ? parseFloat(match[1]) : null;
-}
-
 // Single attempt at fetching offers for an ASIN. Returns
 //   { ok: true, value: offers[] } on success, or
 //   { ok: false, reason, retryable? } when the tab layer reports a failure.

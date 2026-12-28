@@ -100,7 +100,8 @@ Initial repo import. Not a public release. `1.3` is the version the working copy
 Compare/release links. Only tags that actually exist go here. Add new lines
 as new tags are pushed; do not reference tags that have not been cut.
 
-    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.3...HEAD
+    [Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.4...HEAD
+    [1.5.4]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.4
     [1.5.3]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.3
     [1.5.2]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.2
     [1.5.1]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
@@ -109,7 +110,8 @@ as new tags are pushed; do not reference tags that have not been cut.
     [1.4.0]:      https://github.com/jamesfishwick/amazon-used/releases/tag/v1.4.0
 -->
 
-[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/jamesfishwick/amazon-used/compare/v1.5.4...HEAD
+[1.5.4]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.4
 [1.5.3]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.3
 [1.5.2]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.2
 [1.5.1]: https://github.com/jamesfishwick/amazon-used/releases/tag/v1.5.1
